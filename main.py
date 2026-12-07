@@ -1,11 +1,18 @@
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session
 from flask_sqlalchemy import SQLAlchemy
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "chave_secreta_bancadapro_saas")
+
+TZ_BR = timezone(timedelta(hours=-3))
+
+
+def agora_br():
+    return datetime.now(TZ_BR)
+
 
 # Configuração da Base de Dados
 database_url = os.environ.get("DATABASE_URL")
@@ -150,8 +157,9 @@ def inicializar_banco():
                     db.session.rollback()
 
     empresa_padrao = Empresa.query.filter_by(id=1).first()
-    hoje_str = datetime.now().strftime("%d/%m/%Y")
-    venc_padrao_str = (datetime.now() + timedelta(days=365)).strftime("%d/%m/%Y")
+    agora = agora_br()
+    hoje_str = agora.strftime("%d/%m/%Y")
+    venc_padrao_str = (agora + timedelta(days=365)).strftime("%d/%m/%Y")
 
     if not empresa_padrao:
         empresa_padrao = Empresa(
@@ -202,7 +210,7 @@ def verificar_vencimento_empresa(empresa):
         return True
     try:
         vencimento = datetime.strptime(empresa.data_vencimento, "%d/%m/%Y")
-        hoje = datetime.now()
+        hoje = agora_br().replace(tzinfo=None)
         if hoje > vencimento:
             empresa.ativo = False
             db.session.commit()
@@ -255,7 +263,7 @@ def cadastro_loja():
                 {"sucesso": False, "mensagem": "Já existe uma loja com esse identificador (slug). Escolha outro."})
 
         # --- APLICAÇÃO AUTOMÁTICA DOS 7 DIAS GRÁTIS DE TESTE ---
-        hoje = datetime.now()
+        hoje = agora_br()
         data_criacao_str = hoje.strftime("%d/%m/%Y")
         data_venc_str = (hoje + timedelta(days=7)).strftime("%d/%m/%Y")
 
@@ -477,7 +485,7 @@ def criar_os():
     avarias_str = ", ".join(avarias_lista) if isinstance(avarias_lista, list) else str(avarias_lista)
     end_cliente = dados.get('endereco', '')
 
-    agora_str = datetime.now().strftime("%d/%m/%Y %H:%M")
+    agora_str = agora_br().strftime("%d/%m/%Y %H:%M")
     default_termos = "Nossa loja oferece 90 dias de garantia sobre os serviços realizados e as peças substituídas, conforme a legislação vigente."
 
     try:
@@ -561,7 +569,7 @@ def editar_os():
     os_item.relatorio = dados.get('relatorio', os_item.relatorio)
     os_item.avarias = ", ".join(avarias_lista) if isinstance(avarias_lista, list) else str(avarias_lista)
 
-    os_item.data_atualizacao = datetime.now().strftime("%d/%m/%Y %H:%M")
+    os_item.data_atualizacao = agora_br().strftime("%d/%m/%Y %H:%M")
     os_item.status = dados.get('status', os_item.status)
     os_item.valor = dados.get('valor', os_item.valor)
     os_item.garantia = dados.get('garantia', os_item.garantia)
@@ -673,7 +681,7 @@ def super_criar_loja():
     servicos_lista = dados.get('servicos', [])
     servicos_str = ",".join(servicos_lista) if isinstance(servicos_lista, list) else str(servicos_lista)
 
-    hoje = datetime.now()
+    hoje = agora_br()
     data_criacao_str = hoje.strftime("%d/%m/%Y")
     data_venc_str = dados.get('data_vencimento') or (hoje + timedelta(days=7)).strftime("%d/%m/%Y")
 

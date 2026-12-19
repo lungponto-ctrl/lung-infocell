@@ -38,6 +38,39 @@ def apenas_numeros(texto):
     return re.sub(r'\D', '', str(texto))
 
 
+def parse_valor_moeda(valor):
+    if valor is None:
+        return None
+    texto = str(valor).strip().lower()
+    if not texto or "definir" in texto:
+        return None
+    limpo = texto.replace("r$", "").replace(" ", "").replace(".", "").replace(",", ".")
+    limpo_num = re.sub(r'[^0-9.-]', '', limpo)
+    try:
+        quantia = float(limpo_num)
+        if quantia < 0:
+            return None
+        return round(quantia, 2)
+    except ValueError:
+        return None
+
+
+def formatar_brl(valor):
+    quantia = float(valor or 0.0)
+    return f"R$ {quantia:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def parse_data_mov(data_str):
+    if not data_str:
+        return None
+    for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(str(data_str).strip(), fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def validar_senha_forte(senha):
     if not senha or len(senha) < 8:
         return False, "A senha deve ter pelo menos 8 caracteres."
@@ -71,6 +104,9 @@ class Empresa(db.Model):
     tecnicos = db.relationship('Tecnico', backref='empresa', lazy=True)
     ordens = db.relationship('OrdemServico', backref='empresa', lazy=True)
     clientes = db.relationship('Cliente', backref='empresa', lazy=True)
+    fornecedores = db.relationship('Fornecedor', backref='empresa', lazy=True)
+    produtos = db.relationship('Produto', backref='empresa', lazy=True)
+    movimentacoes_caixa = db.relationship('MovimentacaoCaixa', backref='empresa', lazy=True)
 
 
 class Tecnico(db.Model):
@@ -110,6 +146,47 @@ class OrdemServico(db.Model):
     data_atualizacao = db.Column(db.String(30), nullable=True)
 
 
+class Fornecedor(db.Model):
+    __tablename__ = 'fornecedores'
+    id = db.Column(db.Integer, primary_key=True)
+    empresa_id = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=False, index=True)
+    nome = db.Column(db.String(120), nullable=False)
+    contato = db.Column(db.String(100), nullable=True)
+    telefone = db.Column(db.String(30), nullable=True)
+    documento = db.Column(db.String(30), nullable=True)
+    categoria = db.Column(db.String(80), nullable=True)
+    observacoes = db.Column(db.Text, nullable=True)
+    data_cadastro = db.Column(db.String(30), nullable=True)
+
+
+class Produto(db.Model):
+    __tablename__ = 'produtos'
+    id = db.Column(db.Integer, primary_key=True)
+    empresa_id = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=False, index=True)
+    fornecedor_id = db.Column(db.Integer, db.ForeignKey('fornecedores.id'), nullable=True)
+    nome = db.Column(db.String(120), nullable=False)
+    sku = db.Column(db.String(50), nullable=True)
+    categoria = db.Column(db.String(80), nullable=True)
+    preco_custo = db.Column(db.Float, nullable=False, default=0.0)
+    preco_venda = db.Column(db.Float, nullable=False, default=0.0)
+    estoque = db.Column(db.Integer, nullable=False, default=0)
+    data_cadastro = db.Column(db.String(30), nullable=True)
+
+
+class MovimentacaoCaixa(db.Model):
+    __tablename__ = 'movimentacoes_caixa'
+    id = db.Column(db.Integer, primary_key=True)
+    empresa_id = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=False, index=True)
+    tipo = db.Column(db.String(20), nullable=False, default="entrada")  # entrada | saida
+    origem = db.Column(db.String(30), nullable=False, default="venda_manual")  # os_entregue | venda_manual | despesa
+    os_codigo = db.Column(db.String(30), nullable=True, index=True)
+    produto_id = db.Column(db.Integer, db.ForeignKey('produtos.id'), nullable=True)
+    descricao = db.Column(db.String(200), nullable=False)
+    forma_pagamento = db.Column(db.String(40), nullable=True, default="Pix")
+    valor = db.Column(db.Float, nullable=False, default=0.0)
+    data_movimento = db.Column(db.String(30), nullable=False)
+
+
 # --- MIGRAÇÃO AUTOMÁTICA E INICIALIZAÇÃO ---
 def inicializar_banco():
     db.create_all()
@@ -141,6 +218,30 @@ def inicializar_banco():
         "clientes": {
             "empresa_id": "INTEGER DEFAULT 1",
             "endereco": "VARCHAR(200)",
+        },
+        "fornecedores": {
+            "empresa_id": "INTEGER DEFAULT 1",
+            "categoria": "VARCHAR(80)",
+            "observacoes": "TEXT",
+            "data_cadastro": "VARCHAR(30)",
+        },
+        "produtos": {
+            "empresa_id": "INTEGER DEFAULT 1",
+            "fornecedor_id": "INTEGER",
+            "sku": "VARCHAR(50)",
+            "categoria": "VARCHAR(80)",
+            "preco_custo": "FLOAT DEFAULT 0",
+            "preco_venda": "FLOAT DEFAULT 0",
+            "estoque": "INTEGER DEFAULT 0",
+            "data_cadastro": "VARCHAR(30)",
+        },
+        "movimentacoes_caixa": {
+            "empresa_id": "INTEGER DEFAULT 1",
+            "origem": "VARCHAR(30) DEFAULT 'venda_manual'",
+            "os_codigo": "VARCHAR(30)",
+            "produto_id": "INTEGER",
+            "forma_pagamento": "VARCHAR(40) DEFAULT 'Pix'",
+            "data_movimento": "VARCHAR(30)",
         },
     }
 
@@ -225,11 +326,138 @@ def get_empresa_atual():
     return Empresa.query.get(empresa_id)
 
 
+def sincronizar_os_no_caixa(os_item, data_ref_str=None):
+    """Garante que OS com status 'Entregue' exista no caixa sem duplicar, e remove se mudar de status."""
+    mov_existente = MovimentacaoCaixa.query.filter_by(
+        empresa_id=os_item.empresa_id,
+        os_codigo=os_item.codigo,
+        origem="os_entregue"
+    ).first()
+
+    valor_num = parse_valor_moeda(os_item.valor)
+    status_entregue = (os_item.status or "").strip().lower() == "entregue"
+
+    if status_entregue and valor_num is not None:
+        descricao = f"OS {os_item.codigo} - {os_item.cliente} ({os_item.aparelho})"[:200]
+        data_mov = data_ref_str or os_item.data_atualizacao or agora_br().strftime("%d/%m/%Y %H:%M")
+        if mov_existente:
+            mov_existente.descricao = descricao
+            mov_existente.valor = valor_num
+            mov_existente.data_movimento = data_mov
+        else:
+            db.session.add(MovimentacaoCaixa(
+                empresa_id=os_item.empresa_id,
+                tipo="entrada",
+                origem="os_entregue",
+                os_codigo=os_item.codigo,
+                descricao=descricao,
+                forma_pagamento="OS Entregue",
+                valor=valor_num,
+                data_movimento=data_mov
+            ))
+    elif mov_existente:
+        db.session.delete(mov_existente)
+
+
+def calcular_resumo_caixa(empresa_id):
+    movs = MovimentacaoCaixa.query.filter_by(empresa_id=empresa_id).order_by(MovimentacaoCaixa.id.desc()).all()
+
+    entradas = 0.0
+    saidas = 0.0
+    agora = agora_br().replace(tzinfo=None)
+
+    # Série semanal: últimos 7 dias (incluindo hoje)
+    dias_labels = []
+    dias_entradas = {}
+    dias_saidas = {}
+    for offset in range(6, -1, -1):
+        dia = (agora - timedelta(days=offset)).strftime("%d/%m")
+        dias_labels.append(dia)
+        dias_entradas[dia] = 0.0
+        dias_saidas[dia] = 0.0
+
+    # Série mensal: últimos 6 meses (incluindo mês atual)
+    meses_chaves = []
+    meses_entradas = {}
+    meses_saidas = {}
+    ano_atual = agora.year
+    mes_atual = agora.month
+    for offset in range(5, -1, -1):
+        total_meses = (ano_atual * 12 + (mes_atual - 1)) - offset
+        ano_m, mes_m = divmod(total_meses, 12)
+        chave = f"{mes_m + 1:02d}/{ano_m}"
+        meses_chaves.append(chave)
+        meses_entradas[chave] = 0.0
+        meses_saidas[chave] = 0.0
+
+    lista_movs = []
+    for m in movs:
+        val = float(m.valor or 0.0)
+        if m.tipo == "saida":
+            saidas += val
+        else:
+            entradas += val
+
+        dt = parse_data_mov(m.data_movimento)
+        if dt:
+            dia_key = dt.strftime("%d/%m")
+            if dia_key in dias_entradas:
+                if m.tipo == "saida":
+                    dias_saidas[dia_key] += val
+                else:
+                    dias_entradas[dia_key] += val
+
+            mes_key = dt.strftime("%m/%Y")
+            if mes_key in meses_entradas:
+                if m.tipo == "saida":
+                    meses_saidas[mes_key] += val
+                else:
+                    meses_entradas[mes_key] += val
+
+        lista_movs.append({
+            "id": m.id,
+            "tipo": m.tipo,
+            "origem": m.origem,
+            "os_codigo": m.os_codigo or "",
+            "produto_id": m.produto_id,
+            "descricao": m.descricao,
+            "forma_pagamento": m.forma_pagamento or "Pix",
+            "valor": round(val, 2),
+            "valor_formatado": formatar_brl(val),
+            "data_movimento": m.data_movimento,
+            "editavel": m.origem != "os_entregue"
+        })
+
+    saldo = entradas -saidas
+    graficos = {
+        "semanal": {
+            "labels": dias_labels,
+            "entradas": [round(dias_entradas[d], 2) for d in dias_labels],
+            "saidas": [round(dias_saidas[d], 2) for d in dias_labels],
+        },
+        "mensal": {
+            "labels": meses_chaves,
+            "entradas": [round(meses_entradas[c], 2) for c in meses_chaves],
+            "saidas": [round(meses_saidas[c], 2) for c in meses_chaves],
+        },
+    }
+
+    resumo = {
+        "entradas": round(entradas, 2),
+        "saidas": round(saidas, 2),
+        "saldo": round(saldo, 2),
+        "entradas_formatado": formatar_brl(entradas),
+        "saidas_formatado": formatar_brl(saidas),
+        "saldo_formatado": formatar_brl(saldo),
+    }
+
+    return lista_movs, resumo, graficos
+
+
 # --- ROTAS PRINCIPAIS & AUTOATENDIMENTO ---
 
 @app.route('/')
 def home():
-    # A raiz do domínio do SaaS exibe diretamente a página neutra de cadastro
     return render_template('cadastro.html')
 
 
@@ -262,7 +490,6 @@ def cadastro_loja():
             return jsonify(
                 {"sucesso": False, "mensagem": "Já existe uma loja com esse identificador (slug). Escolha outro."})
 
-        # --- APLICAÇÃO AUTOMÁTICA DOS 7 DIAS GRÁTIS DE TESTE ---
         hoje = agora_br()
         data_criacao_str = hoje.strftime("%d/%m/%Y")
         data_venc_str = (hoje + timedelta(days=7)).strftime("%d/%m/%Y")
@@ -368,18 +595,13 @@ def admin():
         else:
             os_abertas += 1
 
-        val_str = str(os_item.valor or "").lower()
-        if "definir" not in val_str and val_str.strip():
-            limpo = val_str.replace("r$", "").replace(" ", "").replace(".", "").replace(",", ".")
-            limpo_num = re.sub(r'[^0-9.]', '', limpo)
-            try:
-                faturamento_total += float(limpo_num)
-            except ValueError:
-                pass
+        valor_num = parse_valor_moeda(os_item.valor)
+        if valor_num is not None:
+            faturamento_total += valor_num
 
         if os_item.avarias:
-            avarias_lista = [a.strip() for a in os_item.avarias.split(",") if a.strip()] if isinstance(os_item.avarias,
-                                                                                                       str) else os_item.avarias
+            avarias_lista = [a.strip() for a in os_item.avarias.split(",") if a.strip()] if isinstance(
+                os_item.avarias, str) else os_item.avarias
         else:
             avarias_lista = []
 
@@ -402,14 +624,28 @@ def admin():
     ticket_medio = (faturamento_total / os_concluidas) if os_concluidas > 0 else 0.0
 
     metricas = {
-        "faturamento": f"R$ {faturamento_total:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
-        "ticket_medio": f"R$ {ticket_medio:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+        "faturamento": formatar_brl(faturamento_total),
+        "ticket_medio": formatar_brl(ticket_medio),
         "os_abertas": os_abertas,
         "os_concluidas": os_concluidas,
         "total_os": len(ordens_bd)
     }
 
-    return render_template('admin.html', ordens=ordens_dict, empresa=empresa, metricas=metricas)
+    movs_caixa, resumo_caixa, graficos_caixa = calcular_resumo_caixa(empresa_id)
+    fornecedores_bd = Fornecedor.query.filter_by(empresa_id=empresa_id).order_by(Fornecedor.nome.asc()).all()
+    produtos_bd = Produto.query.filter_by(empresa_id=empresa_id).order_by(Produto.nome.asc()).all()
+
+    return render_template(
+        'admin.html',
+        ordens=ordens_dict,
+        empresa=empresa,
+        metricas=metricas,
+        movimentacoes_caixa=movs_caixa,
+        resumo_caixa=resumo_caixa,
+        graficos_caixa=graficos_caixa,
+        fornecedores=fornecedores_bd,
+        produtos=produtos_bd
+    )
 
 
 @app.route('/admin/imprimir/<codigo_os>')
@@ -507,6 +743,8 @@ def criar_os():
             data_atualizacao=agora_str
         )
         db.session.add(nova_os)
+        db.session.flush()
+        sincronizar_os_no_caixa(nova_os, data_ref_str=agora_str)
         db.session.commit()
         salvar_ou_atualizar_cliente(empresa_id, nome_cliente, tel_cliente, end_cliente)
 
@@ -555,7 +793,7 @@ def editar_os():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
     empresa_id = session.get('empresa_id', 1)
-    dados = request.get_json()
+    dados = request.get_json() or {}
     os_item = OrdemServico.query.filter_by(codigo=dados.get('codigo_os'), empresa_id=empresa_id).first()
     if not os_item:
         return jsonify({"sucesso": False, "mensagem": "OS não encontrada."}), 404
@@ -569,11 +807,14 @@ def editar_os():
     os_item.relatorio = dados.get('relatorio', os_item.relatorio)
     os_item.avarias = ", ".join(avarias_lista) if isinstance(avarias_lista, list) else str(avarias_lista)
 
-    os_item.data_atualizacao = agora_br().strftime("%d/%m/%Y %H:%M")
+    agora_str = agora_br().strftime("%d/%m/%Y %H:%M")
+    os_item.data_atualizacao = agora_str
     os_item.status = dados.get('status', os_item.status)
     os_item.valor = dados.get('valor', os_item.valor)
     os_item.garantia = dados.get('garantia', os_item.garantia)
     os_item.termos = dados.get('termos', os_item.termos)
+
+    sincronizar_os_no_caixa(os_item, data_ref_str=agora_str)
     db.session.commit()
 
     salvar_ou_atualizar_cliente(empresa_id, os_item.cliente, os_item.telefone, os_item.endereco)
@@ -585,9 +826,13 @@ def excluir_os():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
     empresa_id = session.get('empresa_id', 1)
-    os_item = OrdemServico.query.filter_by(codigo=request.get_json().get('codigo_os'), empresa_id=empresa_id).first()
+    dados = request.get_json() or {}
+    os_item = OrdemServico.query.filter_by(codigo=dados.get('codigo_os'), empresa_id=empresa_id).first()
     if not os_item:
         return jsonify({"sucesso": False, "mensagem": "OS não encontrada."}), 404
+    MovimentacaoCaixa.query.filter_by(
+        empresa_id=empresa_id, os_codigo=os_item.codigo, origem="os_entregue"
+    ).delete()
     db.session.delete(os_item)
     db.session.commit()
     return jsonify({"sucesso": True, "mensagem": "OS excluída com sucesso!"})
@@ -620,6 +865,309 @@ def mudar_senha():
         return jsonify({"sucesso": True, "mensagem": "Senha alterada com sucesso!"})
     else:
         return jsonify({"sucesso": False, "mensagem": "A senha atual está incorreta."})
+
+
+# --- CAIXA DE VENDAS & GRÁFICOS ---
+
+@app.route('/api/caixa', methods=['GET'])
+def api_caixa_listar():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    movs, resumo, graficos = calcular_resumo_caixa(empresa_id)
+    return jsonify({
+        "sucesso": True,
+        "movimentacoes": movs,
+        "resumo": resumo,
+        "graficos": graficos
+    })
+
+
+@app.route('/api/caixa/registrar', methods=['POST'])
+def api_caixa_registrar():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    dados = request.get_json() or {}
+
+    tipo = (dados.get('tipo') or 'entrada').strip().lower()
+    if tipo not in ('entrada', 'saida'):
+        return jsonify({"sucesso": False, "mensagem": "Tipo de movimentação inválido."}), 400
+
+    descricao = (dados.get('descricao') or '').strip()
+    forma_pagamento = (dados.get('forma_pagamento') or 'Pix').strip()
+    quantidade = int(dados.get('quantidade') or 1)
+    if quantidade < 1:
+        return jsonify({"sucesso": False, "mensagem": "Quantidade inválida."}), 400
+
+    produto = None
+    produto_id = dados.get('produto_id')
+    if produto_id:
+        produto = Produto.query.filter_by(id=int(produto_id), empresa_id=empresa_id).first()
+        if not produto:
+            return jsonify({"sucesso": False, "mensagem": "Produto não encontrado."}), 404
+        if tipo == 'entrada':
+            if produto.estoque < quantidade:
+                return jsonify({"sucesso": False, "mensagem": "Estoque insuficiente para esta venda."}), 400
+            produto.estoque -= quantidade
+            if not descricao:
+                descricao = f"Venda: {produto.nome} (x{quantidade})"
+        else:
+            produto.estoque += quantidade
+            if not descricao:
+                descricao = f"Reposição: {produto.nome} (x{quantidade})"
+
+    valor_num = parse_valor_moeda(dados.get('valor'))
+    if valor_num is None and produto is not None:
+        base_preco = produto.preco_venda if tipo == 'entrada' else produto.preco_custo
+        valor_num = round(float(base_preco or 0.0) * quantidade, 2)
+
+    if valor_num is None or valor_num <= 0:
+        return jsonify({"sucesso": False, "mensagem": "Informe um valor válido maior que zero."}), 400
+
+    if not descricao:
+        return jsonify({"sucesso": False, "mensagem": "Informe a descrição da movimentação."}), 400
+
+    origem = "despesa" if tipo == "saida" else "venda_manual"
+    agora_str = agora_br().strftime("%d/%m/%Y %H:%M")
+
+    try:
+        mov = MovimentacaoCaixa(
+            empresa_id=empresa_id,
+            tipo=tipo,
+            origem=origem,
+            produto_id=produto.id if produto else None,
+            descricao=descricao[:200],
+            forma_pagamento=forma_pagamento[:40],
+            valor=valor_num,
+            data_movimento=agora_str
+        )
+        db.session.add(mov)
+        db.session.commit()
+        return jsonify({"sucesso": True, "mensagem": "Movimentação registrada no caixa!", "id": mov.id})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"sucesso": False, "mensagem": f"Erro ao registrar: {str(e)}"}), 500
+
+
+@app.route('/api/caixa/editar', methods=['POST'])
+def api_caixa_editar():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    dados = request.get_json() or {}
+    mov_id = dados.get('id')
+    if not mov_id:
+        return jsonify({"sucesso": False, "mensagem": "ID não informado."}), 400
+
+    mov = MovimentacaoCaixa.query.filter_by(id=int(mov_id), empresa_id=empresa_id).first()
+    if not mov:
+        return jsonify({"sucesso": False, "mensagem": "Movimentação não encontrada."}), 404
+
+    if mov.origem == "os_entregue":
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Lançamentos automáticos de OS devem ser editados na própria Ordem de Serviço."
+        }), 400
+
+    tipo = (dados.get('tipo') or mov.tipo).strip().lower()
+    if tipo not in ('entrada', 'saida'):
+        return jsonify({"sucesso": False, "mensagem": "Tipo inválido."}), 400
+
+    valor_num = parse_valor_moeda(dados.get('valor'))
+    if valor_num is None or valor_num <= 0:
+        return jsonify({"sucesso": False, "mensagem": "Valor inválido."}), 400
+
+    descricao = (dados.get('descricao') or mov.descricao).strip()
+    if not descricao:
+        return jsonify({"sucesso": False, "mensagem": "Descrição obrigatória."}), 400
+
+    mov.tipo = tipo
+    mov.origem = "despesa" if tipo == "saida" else "venda_manual"
+    mov.descricao = descricao[:200]
+    mov.forma_pagamento = (dados.get('forma_pagamento') or mov.forma_pagamento or "Pix").strip()[:40]
+    mov.valor = valor_num
+    db.session.commit()
+    return jsonify({"sucesso": True, "mensagem": "Movimentação atualizada com sucesso!"})
+
+
+@app.route('/api/caixa/excluir', methods=['POST'])
+def api_caixa_excluir():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    dados = request.get_json() or {}
+    mov_id = dados.get('id')
+    if not mov_id:
+        return jsonify({"sucesso": False, "mensagem": "ID não informado."}), 400
+
+    mov = MovimentacaoCaixa.query.filter_by(id=int(mov_id), empresa_id=empresa_id).first()
+    if not mov:
+        return jsonify({"sucesso": False, "mensagem": "Movimentação não encontrada."}), 404
+
+    if mov.origem == "os_entregue" and not dados.get('confirmar_os'):
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Este lançamento veio de uma OS entregue. Confirme para remover apenas do caixa."
+        }), 400
+
+    db.session.delete(mov)
+    db.session.commit()
+    return jsonify({"sucesso": True, "mensagem": "Movimentação removida do caixa!"})
+
+
+# --- FORNECEDORES ---
+
+@app.route('/api/fornecedores', methods=['GET'])
+def api_fornecedores_listar():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    itens = Fornecedor.query.filter_by(empresa_id=empresa_id).order_by(Fornecedor.nome.asc()).all()
+    return jsonify({
+        "sucesso": True,
+        "fornecedores": [{
+            "id": f.id,
+            "nome": f.nome,
+            "contato": f.contato or "",
+            "telefone": f.telefone or "",
+            "documento": f.documento or "",
+            "categoria": f.categoria or "",
+            "observacoes": f.observacoes or "",
+            "data_cadastro": f.data_cadastro or ""
+        } for f in itens]
+    })
+
+
+@app.route('/api/fornecedores/salvar', methods=['POST'])
+def api_fornecedores_salvar():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    dados = request.get_json() or {}
+    nome = (dados.get('nome') or '').strip()
+    if not nome:
+        return jsonify({"sucesso": False, "mensagem": "Informe o nome do fornecedor."}), 400
+
+    forn_id = dados.get('id')
+    if forn_id:
+        forn = Fornecedor.query.filter_by(id=int(forn_id), empresa_id=empresa_id).first()
+        if not forn:
+            return jsonify({"sucesso": False, "mensagem": "Fornecedor não encontrado."}), 404
+    else:
+        forn = Fornecedor(empresa_id=empresa_id, data_cadastro=agora_br().strftime("%d/%m/%Y %H:%M"))
+        db.session.add(forn)
+
+    forn.nome = nome[:120]
+    forn.contato = (dados.get('contato') or '').strip()[:100]
+    forn.telefone = (dados.get('telefone') or '').strip()[:30]
+    forn.documento = (dados.get('documento') or '').strip()[:30]
+    forn.categoria = (dados.get('categoria') or '').strip()[:80]
+    forn.observacoes = (dados.get('observacoes') or '').strip()
+    db.session.commit()
+    return jsonify({"sucesso": True, "mensagem": "Fornecedor salvo com sucesso!", "id": forn.id})
+
+
+@app.route('/api/fornecedores/excluir', methods=['POST'])
+def api_fornecedores_excluir():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    forn_id = (request.get_json() or {}).get('id')
+    forn = Fornecedor.query.filter_by(id=int(forn_id), empresa_id=empresa_id).first() if forn_id else None
+    if not forn:
+        return jsonify({"sucesso": False, "mensagem": "Fornecedor não encontrado."}), 404
+    Produto.query.filter_by(empresa_id=empresa_id, fornecedor_id=forn.id).update({"fornecedor_id": None})
+    db.session.delete(forn)
+    db.session.commit()
+    return jsonify({"sucesso": True, "mensagem": "Fornecedor excluído com sucesso!"})
+
+
+# --- PRODUTOS ---
+
+@app.route('/api/produtos', methods=['GET'])
+def api_produtos_listar():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    itens = Produto.query.filter_by(empresa_id=empresa_id).order_by(Produto.nome.asc()).all()
+    fornecedores_map = {
+        f.id: f.nome for f in Fornecedor.query.filter_by(empresa_id=empresa_id).all()
+    }
+    return jsonify({
+        "sucesso": True,
+        "produtos": [{
+            "id": p.id,
+            "fornecedor_id": p.fornecedor_id,
+            "fornecedor_nome": fornecedores_map.get(p.fornecedor_id, ""),
+            "nome": p.nome,
+            "sku": p.sku or "",
+            "categoria": p.categoria or "",
+            "preco_custo": round(float(p.preco_custo or 0.0), 2),
+            "preco_venda": round(float(p.preco_venda or 0.0), 2),
+            "estoque": int(p.estoque or 0),
+            "data_cadastro": p.data_cadastro or ""
+        } for p in itens]
+    })
+
+
+@app.route('/api/produtos/salvar', methods=['POST'])
+def api_produtos_salvar():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    dados = request.get_json() or {}
+    nome = (dados.get('nome') or '').strip()
+    if not nome:
+        return jsonify({"sucesso": False, "mensagem": "Informe o nome do produto."}), 400
+
+    fornecedor_id = dados.get('fornecedor_id')
+    if fornecedor_id:
+        forn = Fornecedor.query.filter_by(id=int(fornecedor_id), empresa_id=empresa_id).first()
+        if not forn:
+            return jsonify({"sucesso": False, "mensagem": "Fornecedor inválido para esta loja."}), 400
+        fornecedor_id_validado = forn.id
+    else:
+        fornecedor_id_validado = None
+
+    custo = parse_valor_moeda(dados.get('preco_custo'))
+    venda = parse_valor_moeda(dados.get('preco_venda'))
+    estoque = int(dados.get('estoque') or 0)
+    if estoque < 0:
+        return jsonify({"sucesso": False, "mensagem": "Estoque não pode ser negativo."}), 400
+
+    prod_id = dados.get('id')
+    if prod_id:
+        prod = Produto.query.filter_by(id=int(prod_id), empresa_id=empresa_id).first()
+        if not prod:
+            return jsonify({"sucesso": False, "mensagem": "Produto não encontrado."}), 404
+    else:
+        prod = Produto(empresa_id=empresa_id, data_cadastro=agora_br().strftime("%d/%m/%Y %H:%M"))
+        db.session.add(prod)
+
+    prod.nome = nome[:120]
+    prod.fornecedor_id = fornecedor_id_validado
+    prod.sku = (dados.get('sku') or '').strip()[:50]
+    prod.categoria = (dados.get('categoria') or '').strip()[:80]
+    prod.preco_custo = custo if custo is not None else 0.0
+    prod.preco_venda = venda if venda is not None else 0.0
+    prod.estoque = estoque
+    db.session.commit()
+    return jsonify({"sucesso": True, "mensagem": "Produto salvo com sucesso!", "id": prod.id})
+
+
+@app.route('/api/produtos/excluir', methods=['POST'])
+def api_produtos_excluir():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+    empresa_id = session.get('empresa_id', 1)
+    prod_id = (request.get_json() or {}).get('id')
+    prod = Produto.query.filter_by(id=int(prod_id), empresa_id=empresa_id).first() if prod_id else None
+    if not prod:
+        return jsonify({"sucesso": False, "mensagem": "Produto não encontrado."}), 404
+    db.session.delete(prod)
+    db.session.commit()
+    return jsonify({"sucesso": True, "mensagem": "Produto excluído com sucesso!"})
 
 
 # --- SUPER ADMIN ---
@@ -764,7 +1312,7 @@ def super_ativar_loja():
 def super_excluir_loja():
     if not session.get('super_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado"}), 403
-    loja_id = request.get_json().get('id')
+    loja_id = (request.get_json() or {}).get('id')
     if loja_id == 1:
         return jsonify({"sucesso": False, "mensagem": "Não é permitido excluir a matriz."}), 400
     empresa = Empresa.query.get(loja_id)
@@ -772,6 +1320,9 @@ def super_excluir_loja():
         Tecnico.query.filter_by(empresa_id=loja_id).delete()
         OrdemServico.query.filter_by(empresa_id=loja_id).delete()
         Cliente.query.filter_by(empresa_id=loja_id).delete()
+        Fornecedor.query.filter_by(empresa_id=loja_id).delete()
+        Produto.query.filter_by(empresa_id=loja_id).delete()
+        MovimentacaoCaixa.query.filter_by(empresa_id=loja_id).delete()
         db.session.delete(empresa)
         db.session.commit()
         return jsonify({"sucesso": True, "mensagem": "Loja excluída com sucesso!"})

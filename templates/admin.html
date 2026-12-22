@@ -120,6 +120,24 @@
             font-size: 22px;
             color: #fff;
         }
+        .filter-bar {
+            background: #1e1e1e;
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 16px 20px;
+            margin-bottom: 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 12px;
+            align-items: end;
+        }
+        .filter-bar .form-group {
+            margin-bottom: 0;
+        }
+        .filter-actions {
+            display: flex;
+            gap: 8px;
+        }
         .admin-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -226,9 +244,9 @@
             color: #fff;
             border: 1px solid #555;
             padding: 10px;
-            width: 100%;
             border-radius: 5px;
             cursor: pointer;
+            font-size: 13px;
         }
         .search-box {
             margin-bottom: 20px;
@@ -531,7 +549,7 @@
                             <div class="form-group">
                                 <input type="password" id="nova_senha" placeholder="Nova senha (mínimo 8 caracteres, maiúscula e caractere especial)" required>
                             </div>
-                            <button type="submit" class="btn-secondary">Atualizar Senha</button>
+                            <button type="submit" class="btn-secondary" style="width:100%;">Atualizar Senha</button>
                         </form>
                     </div>
                 </div>
@@ -578,6 +596,35 @@
 
         <!-- ABA 2: CAIXA DE VENDAS E GRÁFICOS -->
         <div id="tab-caixa" class="tab-panel">
+            <!-- FILTRO DE MÊS / PERÍODO -->
+            <div class="filter-bar">
+                <div class="form-group">
+                    <label for="filtroMes"><i class="fa-regular fa-calendar"></i> Mês</label>
+                    <input type="month" id="filtroMes" onchange="aplicarFiltroMes()">
+                </div>
+                <div class="form-group">
+                    <label for="filtroDataInicio">Data Inicial</label>
+                    <input type="date" id="filtroDataInicio" onchange="aplicarFiltroCaixa()">
+                </div>
+                <div class="form-group">
+                    <label for="filtroDataFim">Data Final</label>
+                    <input type="date" id="filtroDataFim" onchange="aplicarFiltroCaixa()">
+                </div>
+                <div class="form-group">
+                    <label for="filtroTipoCaixa">Tipo</label>
+                    <select id="filtroTipoCaixa" onchange="aplicarFiltroCaixa()">
+                        <option value="todos">Todos</option>
+                        <option value="entrada">Entradas</option>
+                        <option value="saida">Saídas</option>
+                    </select>
+                </div>
+                <div class="filter-actions">
+                    <button type="button" class="btn-secondary" onclick="limparFiltroCaixa()" style="width:100%;">
+                        <i class="fa-solid fa-rotate-left"></i> Limpar
+                    </button>
+                </div>
+            </div>
+
             <div class="metrics-grid">
                 <div class="metric-card">
                     <p>ENTRADAS NO CAIXA</p>
@@ -595,11 +642,11 @@
 
             <div class="charts-grid">
                 <div class="panel-box">
-                    <h3><i class="fa-solid fa-chart-column"></i> Fluxo Semanal (Últimos 7 dias)</h3>
+                    <h3 id="tituloGraficoEsquerda"><i class="fa-solid fa-chart-column"></i> Fluxo Semanal (Últimos 7 dias)</h3>
                     <canvas id="graficoSemanal" height="140"></canvas>
                 </div>
                 <div class="panel-box">
-                    <h3><i class="fa-solid fa-chart-line"></i> Fluxo Mensal (Últimos 6 meses)</h3>
+                    <h3 id="tituloGraficoDireita"><i class="fa-solid fa-chart-line"></i> Fluxo Mensal (Últimos 6 meses)</h3>
                     <canvas id="graficoMensal" height="140"></canvas>
                 </div>
             </div>
@@ -824,9 +871,7 @@
             div.className = `toast ${tipo}`;
             div.textContent = mensagem || 'Operação concluída.';
             container.appendChild(div);
-            setTimeout(() => {
-                div.remove();
-            }, 3800);
+            setTimeout(() => div.remove(), 3800);
         }
 
         function escaparHtml(valor) {
@@ -836,6 +881,28 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;');
+        }
+
+        function formatarMoeda(valor) {
+            return 'R$ ' + Number(valor || 0).toFixed(2).replace('.', ',');
+        }
+
+        function parseDataMovimento(str) {
+            if (!str) return null;
+            const s = String(str).trim();
+            let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+            m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+            if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+            const d = new Date(s);
+            return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        }
+
+        function toIsoDate(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
         }
 
         async function apiJson(url, payload = null) {
@@ -932,11 +999,163 @@
             });
         }
 
+        function construirGraficosFiltrados(movs, filtroMes) {
+            const porDia = new Map();
+            const porMes = new Map();
+
+            movs.forEach(m => {
+                const dt = parseDataMovimento(m.data_movimento);
+                if (!dt) return;
+                const val = Number(m.valor || 0);
+                const diaKey = toIsoDate(dt);
+                const mesKey = diaKey.slice(0, 7);
+
+                if (!porDia.has(diaKey)) porDia.set(diaKey, { entradas: 0, saidas: 0 });
+                if (!porMes.has(mesKey)) porMes.set(mesKey, { entradas: 0, saidas: 0 });
+
+                if (m.tipo === 'saida') {
+                    porDia.get(diaKey).saidas += val;
+                    porMes.get(mesKey).saidas += val;
+                } else {
+                    porDia.get(diaKey).entradas += val;
+                    porMes.get(mesKey).entradas += val;
+                }
+            });
+
+            const diasOrdenados = Array.from(porDia.keys()).sort();
+            const mesesOrdenados = Array.from(porMes.keys()).sort();
+
+            document.getElementById('tituloGraficoEsquerda').innerHTML =
+                filtroMes
+                    ? `<i class="fa-solid fa-chart-column"></i> Fluxo Diário (${escaparHtml(filtroMes)})`
+                    : '<i class="fa-solid fa-chart-column"></i> Fluxo Diário (Período)';
+            document.getElementById('tituloGraficoDireita').innerHTML =
+                '<i class="fa-solid fa-chart-line"></i> Fluxo Mensal (Período)';
+
+            return {
+                semanal: {
+                    labels: diasOrdenados.map(k => k.split('-').reverse().slice(0, 2).join('/')),
+                    entradas: diasOrdenados.map(k => porDia.get(k).entradas),
+                    saidas: diasOrdenados.map(k => porDia.get(k).saidas)
+                },
+                mensal: {
+                    labels: mesesOrdenados.map(k => k.split('-').reverse().join('/')),
+                    entradas: mesesOrdenados.map(k => porMes.get(k).entradas),
+                    saidas: mesesOrdenados.map(k => porMes.get(k).saidas)
+                }
+            };
+        }
+
+        function aplicarFiltroMes() {
+            const mes = document.getElementById('filtroMes').value;
+            if (mes) {
+                const [ano, m] = mes.split('-').map(Number);
+                const inicio = `${ano}-${String(m).padStart(2, '0')}-01`;
+                const ultimoDia = new Date(ano, m, 0).getDate();
+                const fim = `${ano}-${String(m).padStart(2, '0')}-${String(ultimoDia).padStart(2, '0')}`;
+                document.getElementById('filtroDataInicio').value = inicio;
+                document.getElementById('filtroDataFim').value = fim;
+            }
+            aplicarFiltroCaixa();
+        }
+
+        function limparFiltroCaixa() {
+            document.getElementById('filtroMes').value = '';
+            document.getElementById('filtroDataInicio').value = '';
+            document.getElementById('filtroDataFim').value = '';
+            document.getElementById('filtroTipoCaixa').value = 'todos';
+            document.getElementById('tituloGraficoEsquerda').innerHTML = '<i class="fa-solid fa-chart-column"></i> Fluxo Semanal (Últimos 7 dias)';
+            document.getElementById('tituloGraficoDireita').innerHTML = '<i class="fa-solid fa-chart-line"></i> Fluxo Mensal (Últimos 6 meses)';
+            aplicarFiltroCaixa();
+        }
+
+        function aplicarFiltroCaixa() {
+            const mes = document.getElementById('filtroMes').value;
+            const dtIni = document.getElementById('filtroDataInicio').value;
+            const dtFim = document.getElementById('filtroDataFim').value;
+            const tipo = document.getElementById('filtroTipoCaixa').value;
+
+            const temFiltro = Boolean(mes || dtIni || dtFim || tipo !== 'todos');
+
+            const filtradas = cacheCaixa.filter(m => {
+                if (tipo !== 'todos' && m.tipo !== tipo) return false;
+                const dt = parseDataMovimento(m.data_movimento);
+                if (!dt) return !temFiltro;
+                const iso = toIsoDate(dt);
+                if (mes && !iso.startsWith(mes)) return false;
+                if (dtIni && iso < dtIni) return false;
+                if (dtFim && iso > dtFim) return false;
+                return true;
+            });
+
+            let entradas = 0;
+            let saidas = 0;
+            filtradas.forEach(m => {
+                const v = Number(m.valor || 0);
+                if (m.tipo === 'saida') saidas += v;
+                else entradas += v;
+            });
+
+            document.getElementById('caixaEntradas').innerText = formatarMoeda(entradas);
+            document.getElementById('caixaSaidas').innerText = formatarMoeda(saidas);
+            document.getElementById('caixaSaldo').innerText = formatarMoeda(entradas - saidas);
+
+            const tbody = document.getElementById('tabelaCaixaBody');
+            tbody.innerHTML = '';
+
+            if (!filtradas.length) {
+                tbody.innerHTML = '<tr><td colspan="4" style="color:#888;">Nenhuma movimentação no período selecionado.</td></tr>';
+            } else {
+                filtradas.forEach(m => {
+                    const isOs = m.origem === 'os_entregue';
+                    const badgeOs = isOs ? `<span class="tag-os">${escaparHtml(m.os_codigo || 'OS')}</span>` : '';
+                    const tipoClasse = m.tipo === 'saida' ? 'tag-saida' : 'tag-entrada';
+                    const sinal = m.tipo === 'saida' ? '-' : '+';
+
+                    const btnEditar = m.editavel
+                        ? `<button type="button" class="btn-action btn-edit" onclick="prepararEdicaoCaixa(${Number(m.id)})"><i class="fa-solid fa-pen"></i></button>`
+                        : '';
+
+                    tbody.innerHTML += `
+                        <tr>
+                            <td>${escaparHtml(m.data_movimento)}</td>
+                            <td>${escaparHtml(m.descricao)} ${badgeOs}</td>
+                            <td class="${tipoClasse}">${sinal} ${escaparHtml(m.valor_formatado)}</td>
+                            <td style="white-space:nowrap;">
+                                ${btnEditar}
+                                <button type="button" class="btn-action btn-delete" onclick="excluirCaixa(${Number(m.id)}, ${isOs ? 'true' : 'false'})"><i class="fa-solid fa-trash"></i></button>
+                            </td>
+                        </tr>
+                    `;
+                });
+            }
+
+            if (temFiltro) {
+                renderGraficos(construirGraficosFiltrados(filtradas, mes));
+            } else {
+                renderGraficos(graficosIniciais);
+            }
+        }
+
         async function carregarCaixa() {
             const data = await apiJson('/api/caixa');
             if (!data.sucesso) return;
 
             cacheCaixa = data.movimentacoes || [];
+            if (data.graficos) {
+                Object.assign(graficosIniciais, data.graficos);
+            }
+
+            const mes = document.getElementById('filtroMes').value;
+            const dtIni = document.getElementById('filtroDataInicio').value;
+            const dtFim = document.getElementById('filtroDataFim').value;
+            const tipo = document.getElementById('filtroTipoCaixa').value;
+
+            if (mes || dtIni || dtFim || tipo !== 'todos') {
+                aplicarFiltroCaixa();
+                return;
+            }
+
             document.getElementById('caixaEntradas').innerText = data.resumo.entradas_formatado;
             document.getElementById('caixaSaidas').innerText = data.resumo.saidas_formatado;
             document.getElementById('caixaSaldo').innerText = data.resumo.saldo_formatado;

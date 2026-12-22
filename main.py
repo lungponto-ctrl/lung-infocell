@@ -149,6 +149,7 @@ class Cliente(db.Model):
     nome = db.Column(db.String(100), nullable=False)
     telefone = db.Column(db.String(30), nullable=False)
     endereco = db.Column(db.String(200), nullable=True)
+    documento = db.Column(db.String(30), nullable=True)
 
 
 class OrdemServico(db.Model):
@@ -157,6 +158,7 @@ class OrdemServico(db.Model):
     empresa_id = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=False, default=1)
     codigo = db.Column(db.String(30), nullable=False)
     cliente = db.Column(db.String(100), nullable=False)
+    documento = db.Column(db.String(30), nullable=True)
     telefone = db.Column(db.String(30), nullable=False)
     endereco = db.Column(db.String(200), nullable=False)
     aparelho = db.Column(db.String(100), nullable=False)
@@ -165,6 +167,7 @@ class OrdemServico(db.Model):
     avarias = db.Column(db.Text, nullable=True)
     status = db.Column(db.String(50), nullable=False, default="Em Análise Técnica")
     valor = db.Column(db.String(50), nullable=False, default="A definir")
+    forma_pagamento = db.Column(db.String(40), nullable=True)
     garantia = db.Column(db.String(50), nullable=True, default="90 Dias")
     termos = db.Column(db.Text, nullable=True)
     data_criacao = db.Column(db.String(30), nullable=True)
@@ -231,10 +234,12 @@ def inicializar_banco():
         },
         "ordens_servico": {
             "empresa_id": "INTEGER DEFAULT 1",
+            "documento": "VARCHAR(30)",
             "relatorio": "TEXT",
             "avarias": "TEXT",
             "status": "VARCHAR(50) DEFAULT 'Em Análise Técnica'",
             "valor": "VARCHAR(50) DEFAULT 'A definir'",
+            "forma_pagamento": "VARCHAR(40)",
             "garantia": "VARCHAR(50) DEFAULT '90 Dias'",
             "termos": "TEXT",
             "data_criacao": "VARCHAR(30)",
@@ -243,6 +248,7 @@ def inicializar_banco():
         "clientes": {
             "empresa_id": "INTEGER DEFAULT 1",
             "endereco": "VARCHAR(200)",
+            "documento": "VARCHAR(30)",
         },
         "fornecedores": {
             "empresa_id": "INTEGER DEFAULT 1",
@@ -425,10 +431,13 @@ def sincronizar_os_no_caixa(os_item, data_ref_str=None):
     if status_entregue and valor_num is not None:
         descricao = f"OS {os_item.codigo} - {os_item.cliente} ({os_item.aparelho})"[:200]
         data_mov = data_ref_str or os_item.data_atualizacao or agora_br().strftime("%d/%m/%Y %H:%M")
+        forma_pgto = (os_item.forma_pagamento or "OS Entregue")[:40]
         if mov_existente:
             mov_existente.descricao = descricao
             mov_existente.valor = valor_num
             mov_existente.data_movimento = data_mov
+            if os_item.forma_pagamento:
+                mov_existente.forma_pagamento = forma_pgto
         else:
             db.session.add(MovimentacaoCaixa(
                 empresa_id=os_item.empresa_id,
@@ -436,7 +445,7 @@ def sincronizar_os_no_caixa(os_item, data_ref_str=None):
                 origem="os_entregue",
                 os_codigo=os_item.codigo,
                 descricao=descricao,
-                forma_pagamento="OS Entregue",
+                forma_pagamento=forma_pgto,
                 valor=valor_num,
                 data_movimento=data_mov
             ))
@@ -771,6 +780,7 @@ def admin():
 
         ordens_dict[os_item.codigo] = {
             "cliente": os_item.cliente,
+            "documento": os_item.documento or "",
             "telefone": os_item.telefone,
             "endereco": os_item.endereco,
             "aparelho": os_item.aparelho,
@@ -779,6 +789,7 @@ def admin():
             "avarias": avarias_lista,
             "status": os_item.status,
             "valor": os_item.valor,
+            "forma_pagamento": os_item.forma_pagamento or "",
             "garantia": os_item.garantia or "90 Dias",
             "termos": os_item.termos or "",
             "data_criacao": os_item.data_criacao or "Não registrada",
@@ -847,6 +858,40 @@ def imprimir_os(codigo_os):
     return render_template('imprimir_os.html', empresa=empresa, os=os_item)
 
 
+@app.route('/recibo-os/<codigo_os>')
+def recibo_os(codigo_os):
+    if not session.get('tecnico_logado'):
+        return redirect(url_for('login'))
+
+    empresa_id = session.get('empresa_id', 1)
+    empresa = Empresa.query.get(empresa_id)
+    if not empresa or not verificar_vencimento_empresa(empresa):
+        return render_template('aguardando_ativacao.html', empresa=empresa)
+
+    os_item = OrdemServico.query.filter_by(empresa_id=empresa_id, codigo=codigo_os).first_or_404()
+
+    os_dados = {
+        "codigo": os_item.codigo,
+        "cliente": os_item.cliente,
+        "documento": os_item.documento or "",
+        "telefone": os_item.telefone,
+        "endereco": os_item.endereco,
+        "aparelho": os_item.aparelho,
+        "defeito": os_item.defeito,
+        "relatorio": os_item.relatorio or "",
+        "status": os_item.status,
+        "valor": os_item.valor,
+        "forma_pagamento": os_item.forma_pagamento or "",
+        "garantia": os_item.garantia or "90 Dias",
+        "termos": os_item.termos or "",
+        "data_criacao": os_item.data_criacao or "",
+        "data_atualizacao": os_item.data_atualizacao or "",
+    }
+
+    template_nome = 'recibo.html' if os.path.exists(os.path.join(app.root_path, 'templates', 'recibo.html')) else 'recibo_os.html'
+    return render_template(template_nome, empresa=empresa, codigo_os=os_item.codigo, os=os_dados)
+
+
 @app.route('/api/buscar-cliente', methods=['POST'])
 def buscar_cliente():
     if not session.get('tecnico_logado'):
@@ -864,19 +909,29 @@ def buscar_cliente():
                 "encontrado": True,
                 "nome": c.nome,
                 "telefone": c.telefone,
-                "endereco": c.endereco or ""
+                "endereco": c.endereco or "",
+                "documento": c.documento or ""
             })
     return jsonify({"encontrado": False})
 
 
-def salvar_ou_atualizar_cliente(empresa_id, nome, telefone, endereco):
+def salvar_ou_atualizar_cliente(empresa_id, nome, telefone, endereco, documento=""):
     cli = Cliente.query.filter_by(empresa_id=empresa_id, telefone=telefone).first()
+    doc_limpo = (documento or "").strip()[:30]
     if not cli:
-        novo = Cliente(empresa_id=empresa_id, nome=nome, telefone=telefone, endereco=endereco)
+        novo = Cliente(
+            empresa_id=empresa_id,
+            nome=nome,
+            telefone=telefone,
+            endereco=endereco,
+            documento=doc_limpo or None
+        )
         db.session.add(novo)
     else:
         cli.nome = nome
         cli.endereco = endereco or cli.endereco
+        if doc_limpo:
+            cli.documento = doc_limpo
     db.session.commit()
 
 
@@ -907,6 +962,8 @@ def criar_os():
     avarias_lista = dados.get('avarias', [])
     avarias_str = ", ".join(avarias_lista) if isinstance(avarias_lista, list) else str(avarias_lista)
     end_cliente = dados.get('endereco', '')
+    doc_cliente = (dados.get('documento') or dados.get('cpf_cnpj') or '').strip()[:30]
+    forma_pgto = (dados.get('forma_pagamento') or '').strip()[:40]
 
     agora_str = agora_br().strftime("%d/%m/%Y %H:%M")
     default_termos = "Nossa loja oferece 90 dias de garantia sobre os serviços realizados e as peças substituídas, conforme a legislação vigente."
@@ -916,6 +973,7 @@ def criar_os():
             empresa_id=empresa_id,
             codigo=codigo_os,
             cliente=nome_cliente,
+            documento=doc_cliente or None,
             telefone=tel_cliente,
             endereco=end_cliente,
             aparelho=aparelho,
@@ -924,6 +982,7 @@ def criar_os():
             avarias=avarias_str,
             status=dados.get('status', 'Em Análise Técnica'),
             valor=dados.get('valor', 'A definir'),
+            forma_pagamento=forma_pgto or None,
             garantia=dados.get('garantia', '90 Dias'),
             termos=dados.get('termos', default_termos),
             data_criacao=agora_str,
@@ -933,7 +992,7 @@ def criar_os():
         db.session.flush()
         sincronizar_os_no_caixa(nova_os, data_ref_str=agora_str)
         db.session.commit()
-        salvar_ou_atualizar_cliente(empresa_id, nome_cliente, tel_cliente, end_cliente)
+        salvar_ou_atualizar_cliente(empresa_id, nome_cliente, tel_cliente, end_cliente, doc_cliente)
 
         return jsonify({"sucesso": True, "mensagem": "Ordem de Serviço salva com sucesso!", "codigo_os": codigo_os})
     except Exception as e:
@@ -987,6 +1046,8 @@ def editar_os():
 
     avarias_lista = dados.get('avarias', [])
     os_item.cliente = dados.get('cliente', os_item.cliente)
+    if 'documento' in dados or 'cpf_cnpj' in dados:
+        os_item.documento = (dados.get('documento') or dados.get('cpf_cnpj') or '').strip()[:30] or None
     os_item.telefone = dados.get('telefone', os_item.telefone)
     os_item.endereco = dados.get('endereco', os_item.endereco)
     os_item.aparelho = dados.get('aparelho', os_item.aparelho)
@@ -998,13 +1059,15 @@ def editar_os():
     os_item.data_atualizacao = agora_str
     os_item.status = dados.get('status', os_item.status)
     os_item.valor = dados.get('valor', os_item.valor)
+    if 'forma_pagamento' in dados:
+        os_item.forma_pagamento = (dados.get('forma_pagamento') or '').strip()[:40] or None
     os_item.garantia = dados.get('garantia', os_item.garantia)
     os_item.termos = dados.get('termos', os_item.termos)
 
     sincronizar_os_no_caixa(os_item, data_ref_str=agora_str)
     db.session.commit()
 
-    salvar_ou_atualizar_cliente(empresa_id, os_item.cliente, os_item.telefone, os_item.endereco)
+    salvar_ou_atualizar_cliente(empresa_id, os_item.cliente, os_item.telefone, os_item.endereco, os_item.documento or "")
     return jsonify({"sucesso": True, "mensagem": "Ordem atualizada com sucesso!"})
 
 

@@ -3,7 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="{{ empresa.cor_primaria if empresa and empresa.cor_primaria else '#ff3b30' }}">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bancada Pró">
     <title>Login Técnico - {{ empresa.nome }}</title>
+    <link rel="manifest" href="/static/manifest.json">
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
@@ -128,5 +135,13 @@
 
         <a href="{{ url_for('home_loja', slug=empresa.slug) if empresa else url_for('home') }}" class="voltar-link"><i class="fa-solid fa-arrow-left"></i> Voltar para a Loja</a>
     </div>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/static/sw.js', { scope: '/' }).catch(() => {});
+            });
+        }
+    </script>
 </body>
 </html>

@@ -354,6 +354,23 @@
             border-radius: 4px;
             margin-left: 4px;
         }
+        .cliente-row {
+            cursor: pointer;
+        }
+        .cliente-row:hover {
+            background: #262626;
+        }
+        .cliente-row.selected {
+            background: #2d2222;
+            outline: 1px solid var(--cor-primaria);
+        }
+        .cliente-os-item {
+            background: #252525;
+            border: 1px solid #383838;
+            border-radius: 6px;
+            padding: 12px 14px;
+            margin-bottom: 10px;
+        }
         .toast-container {
             position: fixed;
             bottom: 20px;
@@ -417,6 +434,9 @@
         <div class="tabs-bar">
             <button type="button" class="tab-btn active" data-tab="tab-os" onclick="trocarAba('tab-os')">
                 <i class="fa-solid fa-screwdriver-wrench"></i> Ordens de Serviço
+            </button>
+            <button type="button" class="tab-btn" data-tab="tab-clientes" onclick="trocarAba('tab-clientes')">
+                <i class="fa-solid fa-users"></i> Clientes
             </button>
             <button type="button" class="tab-btn" data-tab="tab-caixa" onclick="trocarAba('tab-caixa')">
                 <i class="fa-solid fa-cash-register"></i> Caixa e Gráficos
@@ -594,7 +614,64 @@
             </div>
         </div>
 
-        <!-- ABA 2: CAIXA DE VENDAS E GRÁFICOS -->
+        <!-- ABA 2: CLIENTES (RELATÓRIO GERADO PELAS OS) -->
+        <div id="tab-clientes" class="tab-panel">
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <p>CLIENTES CADASTRADOS (VIA OS)</p>
+                    <h3 id="clientesTotalCount">0</h3>
+                </div>
+                <div class="metric-card">
+                    <p>RECORRENTES (2+ OS)</p>
+                    <h3 id="clientesRecorrentesCount">0</h3>
+                </div>
+                <div class="metric-card">
+                    <p>TOTAL DE OS VINCULADAS</p>
+                    <h3 id="clientesTotalOsCount">0</h3>
+                </div>
+            </div>
+
+            <div class="filter-bar">
+                <div class="form-group" style="grid-column: span 2;">
+                    <label for="filtroClienteBusca"><i class="fa-solid fa-magnifying-glass"></i> Filtrar por Nome do Cliente ou Telefone</label>
+                    <input type="text" id="filtroClienteBusca" placeholder="Ex: João Silva ou 31999998888..." oninput="renderClientes()">
+                </div>
+                <div class="filter-actions">
+                    <button type="button" class="btn-secondary" onclick="document.getElementById('filtroClienteBusca').value=''; renderClientes();" style="width:100%;">
+                        <i class="fa-solid fa-rotate-left"></i> Limpar
+                    </button>
+                </div>
+            </div>
+
+            <div class="admin-grid">
+                <div class="list-section">
+                    <h3><i class="fa-solid fa-address-card"></i> Clientes Cadastrados</h3>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Cliente</th>
+                                    <th>Telefone</th>
+                                    <th>OS</th>
+                                    <th>Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabelaClientesBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="list-section">
+                    <h3 id="detalheClienteTitulo"><i class="fa-solid fa-folder-open"></i> Ordens de Serviço do Cliente</h3>
+                    <div id="detalheClienteResumo" style="margin-bottom:14px;color:#bbb;font-size:13px;">
+                        Selecione um cliente ao lado para ver todas as OS vinculadas ao cadastro dele.
+                    </div>
+                    <div id="listaOsCliente"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 3: CAIXA DE VENDAS E GRÁFICOS -->
         <div id="tab-caixa" class="tab-panel">
             <!-- FILTRO DE MÊS / PERÍODO -->
             <div class="filter-bar">
@@ -725,7 +802,7 @@
             </div>
         </div>
 
-        <!-- ABA 3: PRODUTOS -->
+        <!-- ABA 4: PRODUTOS -->
         <div id="tab-produtos" class="tab-panel">
             <div class="admin-grid">
                 <div class="form-section">
@@ -793,7 +870,7 @@
             </div>
         </div>
 
-        <!-- ABA 4: FORNECEDORES -->
+        <!-- ABA 5: FORNECEDORES -->
         <div id="tab-fornecedores" class="tab-panel">
             <div class="admin-grid">
                 <div class="form-section">
@@ -864,6 +941,8 @@
         let cacheProdutos = [];
         let cacheFornecedores = [];
         let cacheCaixa = [];
+        let clientesMap = new Map();
+        let clienteSelecionadoChave = null;
 
         function mostrarToast(mensagem, tipo = 'ok') {
             const container = document.getElementById('toastContainer');
@@ -885,6 +964,168 @@
 
         function formatarMoeda(valor) {
             return 'R$ ' + Number(valor || 0).toFixed(2).replace('.', ',');
+        }
+
+        function parseValorMoeda(valor) {
+            if (valor === null || valor === undefined) return 0;
+            const limpo = String(valor).replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:,|$))/g, '').replace(',', '.');
+            const num = parseFloat(limpo);
+            return Number.isFinite(num) ? num : 0;
+        }
+
+        function normalizarTelefone(tel) {
+            let digitos = String(tel || '').replace(/\D/g, '');
+            if (digitos.startsWith('55') && digitos.length > 11) {
+                digitos = digitos.slice(2);
+            }
+            return digitos;
+        }
+
+        function construirClientesDeOrdens() {
+            const mapa = new Map();
+            const entradas = Object.entries(ordensDados || {});
+
+            entradas.forEach(([codigo, os]) => {
+                const telNorm = normalizarTelefone(os.telefone);
+                const nomeLimpo = String(os.cliente || '').trim();
+                const chave = telNorm || `nome:${nomeLimpo.toLowerCase()}`;
+                if (!chave || chave === 'nome:') return;
+
+                if (!mapa.has(chave)) {
+                    mapa.set(chave, {
+                        chave,
+                        nome: nomeLimpo || 'Cliente sem nome',
+                        telefone: os.telefone || '',
+                        endereco: os.endereco || '',
+                        totalOs: 0,
+                        osAbertas: 0,
+                        osConcluidas: 0,
+                        totalValor: 0,
+                        ordens: []
+                    });
+                }
+
+                const cli = mapa.get(chave);
+                if (nomeLimpo) cli.nome = nomeLimpo;
+                if (os.telefone) cli.telefone = os.telefone;
+                if (os.endereco) cli.endereco = os.endereco;
+
+                cli.totalOs += 1;
+                const statusLower = String(os.status || '').toLowerCase();
+                if (statusLower.includes('entregue')) {
+                    cli.osConcluidas += 1;
+                } else if (!statusLower.includes('cancelado')) {
+                    cli.osAbertas += 1;
+                }
+                cli.totalValor += parseValorMoeda(os.valor);
+                cli.ordens.push({ codigo, ...os });
+            });
+
+            clientesMap = mapa;
+        }
+
+        function renderClientes() {
+            construirClientesDeOrdens();
+            const termo = String(document.getElementById('filtroClienteBusca').value || '').trim().toLowerCase();
+            const termoDigitos = termo.replace(/\D/g, '');
+
+            const todos = Array.from(clientesMap.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+            const filtrados = todos.filter(c => {
+                if (!termo) return true;
+                const matchNome = c.nome.toLowerCase().includes(termo);
+                const telNorm = normalizarTelefone(c.telefone);
+                const matchTel = termoDigitos
+                    ? (String(c.telefone || '').replace(/\D/g, '').includes(termoDigitos) || telNorm.includes(termoDigitos))
+                    : false;
+                return matchNome || matchTel;
+            });
+
+            document.getElementById('clientesTotalCount').innerText = todos.length;
+            document.getElementById('clientesRecorrentesCount').innerText = todos.filter(c => c.totalOs >= 2).length;
+            document.getElementById('clientesTotalOsCount').innerText = Object.keys(ordensDados || {}).length;
+
+            const tbody = document.getElementById('tabelaClientesBody');
+            tbody.innerHTML = '';
+
+            if (!filtrados.length) {
+                tbody.innerHTML = '<tr><td colspan="4" style="color:#888;">Nenhum cliente encontrado para o filtro.</td></tr>';
+                document.getElementById('detalheClienteTitulo').innerHTML = '<i class="fa-solid fa-folder-open"></i> Ordens de Serviço do Cliente';
+                document.getElementById('detalheClienteResumo').innerHTML = 'Nenhum cliente selecionado.';
+                document.getElementById('listaOsCliente').innerHTML = '';
+                return;
+            }
+
+            filtrados.forEach(c => {
+                const selectedClass = c.chave === clienteSelecionadoChave ? 'selected' : '';
+                tbody.innerHTML += `
+                    <tr class="cliente-row ${selectedClass}" onclick="selecionarCliente('${escaparHtml(c.chave)}')">
+                        <td>
+                            <strong>${escaparHtml(c.nome)}</strong><br>
+                            <span style="color:#888;font-size:11px;">${escaparHtml(c.endereco || 'Sem endereço')}</span>
+                        </td>
+                        <td>${escaparHtml(c.telefone || '-')}</td>
+                        <td><span class="tag-os">${c.totalOs} OS</span></td>
+                        <td style="white-space:nowrap;">
+                            <button type="button" class="btn-action btn-edit" onclick="event.stopPropagation(); selecionarCliente('${escaparHtml(c.chave)}')">
+                                <i class="fa-solid fa-eye"></i> Ver OS
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            if (!clienteSelecionadoChave || !clientesMap.has(clienteSelecionadoChave)) {
+                selecionarCliente(filtrados[0].chave, false);
+            } else {
+                selecionarCliente(clienteSelecionadoChave, false);
+            }
+        }
+
+        function selecionarCliente(chave, atualizarTabela = true) {
+            const c = clientesMap.get(chave);
+            if (!c) return;
+            clienteSelecionadoChave = chave;
+
+            if (atualizarTabela) {
+                document.querySelectorAll('.cliente-row').forEach(row => row.classList.remove('selected'));
+                const rows = document.querySelectorAll('.cliente-row');
+                rows.forEach(row => {
+                    if (row.getAttribute('onclick')?.includes(chave)) {
+                        row.classList.add('selected');
+                    }
+                });
+            }
+
+            document.getElementById('detalheClienteTitulo').innerHTML =
+                `<i class="fa-solid fa-folder-open"></i> ${escaparHtml(c.nome)} (${c.totalOs} OS)`;
+
+            document.getElementById('detalheClienteResumo').innerHTML =
+                `📞 <strong>Telefone:</strong> ${escaparHtml(c.telefone || '-')} &nbsp;|&nbsp; ` +
+                `📍 <strong>Endereço:</strong> ${escaparHtml(c.endereco || 'Não informado')}<br>` +
+                `📂 <strong>Abertas:</strong> ${c.osAbertas} &nbsp;|&nbsp; ` +
+                `✅ <strong>Entregues:</strong> ${c.osConcluidas} &nbsp;|&nbsp; ` +
+                `💰 <strong>Soma OS:</strong> ${formatarMoeda(c.totalValor)}`;
+
+            const container = document.getElementById('listaOsCliente');
+            container.innerHTML = '';
+
+            c.ordens.forEach(os => {
+                container.innerHTML += `
+                    <div class="cliente-os-item">
+                        <div class="os-card-header">
+                            <h4>${escaparHtml(os.codigo)} — ${escaparHtml(os.aparelho || '')}</h4>
+                            <span class="status-badge">${escaparHtml(os.status || '')}</span>
+                        </div>
+                        <p style="margin:4px 0;font-size:13px;color:#bbb;">⚠️ <strong>Defeito:</strong> ${escaparHtml(os.defeito || '-')}</p>
+                        <p style="margin:4px 0;font-size:13px;color:#bbb;">💰 <strong>Valor:</strong> ${escaparHtml(os.valor || 'A definir')} &nbsp;|&nbsp; 🗓️ <strong>Entrada:</strong> ${escaparHtml(os.data_criacao || '-')}</p>
+                        <div class="os-actions">
+                            <a href="/imprimir-os/${encodeURIComponent(os.codigo)}" target="_blank" class="btn-action btn-print"><i class="fa-solid fa-print"></i> Imprimir</a>
+                            <button type="button" class="btn-action btn-edit" onclick="trocarAba('tab-os'); prepararEdicaoOS('${escaparHtml(os.codigo)}');"><i class="fa-solid fa-pen-to-square"></i> Editar OS</button>
+                            <button type="button" class="btn-action btn-whatsapp-os" onclick="enviarWhatsAppPorCodigo('${escaparHtml(os.codigo)}')"><i class="fa-brands fa-whatsapp"></i> WhatsApp</button>
+                        </div>
+                    </div>
+                `;
+            });
         }
 
         function parseDataMovimento(str) {
@@ -941,7 +1182,9 @@
                 try { localStorage.setItem('painel_aba_ativa', tabId); } catch (_) {}
             }
 
-            if (tabId === 'tab-caixa') {
+            if (tabId === 'tab-clientes') {
+                renderClientes();
+            } else if (tabId === 'tab-caixa') {
                 carregarCaixa();
                 carregarProdutos();
             } else if (tabId === 'tab-produtos') {
@@ -1581,7 +1824,8 @@
             if (res.sucesso) this.reset();
         });
 
-        // Inicializa dados dos gráficos já renderizados no SSR
+        // Prepara dados de clientes e gráficos iniciais
+        construirClientesDeOrdens();
         renderGraficos(graficosIniciais);
 
         // Restaura aba salva se houver

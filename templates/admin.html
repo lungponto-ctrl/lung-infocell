@@ -316,6 +316,7 @@
             gap: 5px;
         }
         .btn-print { background: #333; color: #fff; }
+        .btn-receipt { background: #6a1b9a; color: #fff; }
         .btn-edit { background: #0277bd; color: #fff; }
         .btn-delete { background: #c62828; color: #fff; }
         .btn-whatsapp-os { background: #2e7d32; color: #fff; }
@@ -485,9 +486,15 @@
                             <span class="dica-campo">💡 Digite o WhatsApp completo. Se o cliente já for cadastrado, o nome e endereço serão preenchidos automaticamente.</span>
                         </div>
 
-                        <div class="form-group">
-                            <label>Nome do Cliente</label>
-                            <input type="text" id="nome_cliente" placeholder="Nome completo do cliente" required>
+                        <div class="form-row-2">
+                            <div class="form-group">
+                                <label>Nome do Cliente</label>
+                                <input type="text" id="nome_cliente" placeholder="Nome completo do cliente" required>
+                            </div>
+                            <div class="form-group">
+                                <label>CPF / CNPJ (Opcional)</label>
+                                <input type="text" id="documento_cliente" placeholder="Para constar no recibo">
+                            </div>
                         </div>
 
                         <div class="form-group">
@@ -525,10 +532,22 @@
                             <span class="dica-campo">💡 Exemplo: 'Efetuada limpeza no conector de carga e substituição da bateria.'</span>
                         </div>
 
-                        <div class="form-group">
-                            <label>Valor do Serviço / Orçamento (R$)</label>
-                            <input type="text" id="valor_servico" placeholder="ex: 150,00 ou A definir" value="A definir">
-                            <span class="dica-campo">💡 Use vírgula para os centavos (ex: 120,00). Deixe 'A definir' se ainda estiver em análise.</span>
+                        <div class="form-row-2">
+                            <div class="form-group">
+                                <label>Valor do Serviço / Orçamento (R$)</label>
+                                <input type="text" id="valor_servico" placeholder="ex: 150,00 ou A definir" value="A definir">
+                                <span class="dica-campo">💡 Use vírgula para os centavos (ex: 120,00).</span>
+                            </div>
+                            <div class="form-group">
+                                <label>Forma de Pagamento (Opcional)</label>
+                                <select id="forma_pagamento_os">
+                                    <option value="">Não informado</option>
+                                    <option value="Pix">Pix</option>
+                                    <option value="Dinheiro">Dinheiro</option>
+                                    <option value="Cartão Débito">Cartão Débito</option>
+                                    <option value="Cartão Crédito">Cartão Crédito</option>
+                                </select>
+                            </div>
                         </div>
 
                         <div class="form-group">
@@ -592,17 +611,21 @@
                             <p>🗓️ <strong>Entrada:</strong> {{ os.data_criacao }}</p>
                             <p>🔄 <strong>Última Alteração:</strong> {{ os.data_atualizacao }}</p>
                             <p>👤 <strong>Cliente:</strong> {{ os.cliente }} ({{ os.telefone }})</p>
+                            {% if os.documento or os.cpf_cnpj %}
+                            <p>🪪 <strong>CPF/CNPJ:</strong> {{ os.documento or os.cpf_cnpj }}</p>
+                            {% endif %}
                             <p>📱 <strong>Aparelho:</strong> {{ os.aparelho }}</p>
                             <p>⚠️ <strong>Defeito:</strong> {{ os.defeito }}</p>
                             {% if os.avarias %}
                             <p>📋 <strong>Checklist:</strong> {{ os.avarias if os.avarias is string else os.avarias|join(', ') }}</p>
                             {% endif %}
                             <p>🛠️ <strong>Relatório Técnico:</strong> {{ os.relatorio or 'Sem relatório registrado' }}</p>
-                            <p>💰 <strong>Valor:</strong> {{ os.valor }}</p>
+                            <p>💰 <strong>Valor:</strong> {{ os.valor }}{% if os.forma_pagamento %} ({{ os.forma_pagamento }}){% endif %}</p>
                             <p>🛡️ <strong>Garantia:</strong> {{ os.garantia }}</p>
 
                             <div class="os-actions">
                                 <a href="{{ url_for('imprimir_os', codigo_os=codigo) }}" target="_blank" class="btn-action btn-print"><i class="fa-solid fa-print"></i> Imprimir OS</a>
+                                <a href="/recibo-os/{{ codigo|urlencode }}" target="_blank" class="btn-action btn-receipt"><i class="fa-solid fa-receipt"></i> Recibo</a>
                                 <button type="button" class="btn-action btn-edit" onclick="prepararEdicaoOS('{{ codigo|e }}')"><i class="fa-solid fa-pen-to-square"></i> Editar</button>
                                 <button type="button" class="btn-action btn-delete" onclick="excluirOS('{{ codigo|e }}')"><i class="fa-solid fa-trash"></i> Excluir</button>
                                 <button type="button" class="btn-action btn-whatsapp-os" onclick="enviarWhatsAppPorCodigo('{{ codigo|e }}')"><i class="fa-brands fa-whatsapp"></i> Enviar WhatsApp</button>
@@ -1120,6 +1143,7 @@
                         <p style="margin:4px 0;font-size:13px;color:#bbb;">💰 <strong>Valor:</strong> ${escaparHtml(os.valor || 'A definir')} &nbsp;|&nbsp; 🗓️ <strong>Entrada:</strong> ${escaparHtml(os.data_criacao || '-')}</p>
                         <div class="os-actions">
                             <a href="/imprimir-os/${encodeURIComponent(os.codigo)}" target="_blank" class="btn-action btn-print"><i class="fa-solid fa-print"></i> Imprimir</a>
+                            <a href="/recibo-os/${encodeURIComponent(os.codigo)}" target="_blank" class="btn-action btn-receipt"><i class="fa-solid fa-receipt"></i> Recibo</a>
                             <button type="button" class="btn-action btn-edit" onclick="trocarAba('tab-os'); prepararEdicaoOS('${escaparHtml(os.codigo)}');"><i class="fa-solid fa-pen-to-square"></i> Editar OS</button>
                             <button type="button" class="btn-action btn-whatsapp-os" onclick="enviarWhatsAppPorCodigo('${escaparHtml(os.codigo)}')"><i class="fa-brands fa-whatsapp"></i> WhatsApp</button>
                         </div>
@@ -1676,6 +1700,9 @@
                 if (res.encontrado) {
                     document.getElementById('nome_cliente').value = res.nome;
                     if (res.endereco) document.getElementById('endereco_cliente').value = res.endereco;
+                    if (res.documento || res.cpf_cnpj) {
+                        document.getElementById('documento_cliente').value = res.documento || res.cpf_cnpj;
+                    }
                 }
             }
         });
@@ -1690,8 +1717,10 @@
             const statusSelecionado = document.getElementById('status_os').value;
             const telefoneVal = document.getElementById('telefone_cliente').value;
             const nomeVal = document.getElementById('nome_cliente').value;
+            const documentoVal = document.getElementById('documento_cliente').value.trim();
             const aparelhoVal = document.getElementById('aparelho').value;
             const valorVal = document.getElementById('valor_servico').value;
+            const formaPagamentoVal = document.getElementById('forma_pagamento_os').value;
             const relatorioVal = document.getElementById('relatorio_tecnico').value;
             const garantiaVal = document.getElementById('tempo_garantia').value;
             const termosVal = document.getElementById('termos_garantia').value;
@@ -1700,12 +1729,15 @@
                 codigo_os: codigoEdit,
                 cliente: nomeVal,
                 telefone: telefoneVal,
+                documento: documentoVal,
+                cpf_cnpj: documentoVal,
                 endereco: document.getElementById('endereco_cliente').value,
                 aparelho: aparelhoVal,
                 defeito: document.getElementById('defeito_relatado').value,
                 avarias: avariasSelecionadas,
                 relatorio: relatorioVal,
                 valor: valorVal,
+                forma_pagamento: formaPagamentoVal,
                 garantia: garantiaVal,
                 termos: termosVal,
                 status: statusSelecionado
@@ -1718,7 +1750,7 @@
             if (res.sucesso) {
                 if (statusSelecionado === 'Pronto para Retirada') {
                     const codGerado = res.codigo_os || codigoEdit;
-                    enviarWhatsAppCompleto(telefoneVal, codGerado, nomeVal, aparelhoVal, statusSelecionado, valorVal, relatorioVal, garantiaVal, termosVal);
+                    enviarWhatsAppCompleto(telefoneVal, codGerado, nomeVal, aparelhoVal, statusSelecionado, valorVal, relatorioVal, garantiaVal, termosVal, formaPagamentoVal);
                 }
                 setTimeout(() => location.reload(), 550);
             }
@@ -1730,12 +1762,14 @@
 
             document.getElementById('edit_codigo_os').value = codigo;
             document.getElementById('nome_cliente').value = os.cliente || '';
+            document.getElementById('documento_cliente').value = os.documento || os.cpf_cnpj || '';
             document.getElementById('telefone_cliente').value = os.telefone || '';
             document.getElementById('endereco_cliente').value = os.endereco || '';
             document.getElementById('aparelho').value = os.aparelho || '';
             document.getElementById('defeito_relatado').value = os.defeito || '';
             document.getElementById('relatorio_tecnico').value = os.relatorio || '';
             document.getElementById('valor_servico').value = os.valor || 'A definir';
+            document.getElementById('forma_pagamento_os').value = os.forma_pagamento || '';
             document.getElementById('tempo_garantia').value = os.garantia || '90 Dias';
             document.getElementById('termos_garantia').value = os.termos || '';
             document.getElementById('status_os').value = os.status || 'Em Análise Técnica';
@@ -1757,6 +1791,8 @@
         function resetarFormularioOS() {
             document.getElementById('edit_codigo_os').value = '';
             document.getElementById('formOS').reset();
+            document.getElementById('documento_cliente').value = '';
+            document.getElementById('forma_pagamento_os').value = '';
             document.getElementById('formTitulo').innerHTML = '<i class="fa-solid fa-plus-circle"></i> Abrir Nova Ordem de Serviço';
             document.getElementById('btnSalvarOS').innerText = 'Gerar Ordem de Serviço';
             document.getElementById('btnCancelarEdicao').style.display = 'none';
@@ -1782,21 +1818,24 @@
                 os.valor || 'A definir',
                 os.relatorio || 'Avaliação concluída',
                 os.garantia || '90 Dias',
-                os.termos || 'Garantia legal conforme CDC.'
+                os.termos || 'Garantia legal conforme CDC.',
+                os.forma_pagamento || ''
             );
         }
 
-        function enviarWhatsAppCompleto(telefone, codigo, cliente, aparelho, status, valor, relatorio, garantia, termos) {
+        function enviarWhatsAppCompleto(telefone, codigo, cliente, aparelho, status, valor, relatorio, garantia, termos, formaPagamento = '') {
             let telLimpo = String(telefone || '').replace(/\D/g, '');
             if (!telLimpo.startsWith('55')) {
                 telLimpo = '55' + telLimpo;
             }
 
+            const linhaPagamento = formaPagamento ? `💳 *Pagamento:* ${formaPagamento}\n` : '';
             const msg = `Olá *${cliente}*! Passando para atualizar sobre a sua Ordem de Serviço (*${codigo}*):\n\n` +
                         `📱 *Aparelho:* ${aparelho}\n` +
                         `🔄 *Status Atual:* ${status}\n` +
                         `🛠️ *Relatório Técnico:* ${relatorio}\n` +
                         `💰 *Valor / Orçamento:* ${valor}\n` +
+                        linhaPagamento +
                         `🛡️ *Garantia:* ${garantia}\n\n` +
                         `📜 *Termos:* ${termos}\n\n` +
                         `Agradecemos a preferência! Pode vir retirar o seu aparelho na nossa loja.`;

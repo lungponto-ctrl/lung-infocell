@@ -712,7 +712,6 @@
 
                     <div id="listaOrdens" class="ordens-list">
                         {% for codigo, os in ordens.items() %}
-                        {% set custo_peca_val = (os.custo_peca if os.custo_peca is defined and os.custo_peca is not none else 0) %}
                         <div class="os-card" data-codigo="{{ codigo }}" data-cliente="{{ os.cliente }}">
                             <div class="os-card-header">
                                 <h4>{{ codigo }}</h4>
@@ -731,7 +730,6 @@
                             {% endif %}
                             <p>🛠️ <strong>Relatório Técnico:</strong> {{ os.relatorio or 'Sem relatório registrado' }}</p>
                             <p>💰 <strong>Valor:</strong> {{ os.valor }}{% if os.forma_pagamento %} ({{ os.forma_pagamento }}){% endif %}</p>
-                            <p style="color:#ffb300;">🔩 <strong>Custo Peça (interno):</strong> R$ {{ '%.2f'|format(custo_peca_val|float)|replace('.', ',') }}</p>
                             <p>🛡️ <strong>Garantia:</strong> {{ os.garantia }}</p>
 
                             <div class="os-actions">

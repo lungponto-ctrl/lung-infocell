@@ -56,7 +56,7 @@
             margin: 30px auto;
             padding: 0 20px;
         }
-        .banner-trial {
+        .banner-trial, .banner-aviso {
             background: #2a2a1e;
             border: 1px solid #ffcc00;
             color: #ffcc00;
@@ -224,7 +224,7 @@
         .btn-secondary {
             background: #333;
             color: #fff;
-            border: 1px solid #554;
+            border: 1px solid #555;
             padding: 10px;
             width: 100%;
             border-radius: 5px;
@@ -336,6 +336,27 @@
             border-radius: 4px;
             margin-left: 4px;
         }
+        .toast-container {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .toast {
+            background: #222;
+            color: #fff;
+            border-left: 4px solid var(--cor-primaria);
+            padding: 12px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+            max-width: 340px;
+        }
+        .toast.ok { border-left-color: #4caf50; }
+        .toast.err { border-left-color: #ef5350; }
     </style>
 </head>
 <body class="admin-body">
@@ -360,15 +381,19 @@
 
         <!-- BANNER DE PERÍODO DE TESTE / ASSINATURA -->
         {% if empresa and empresa.data_vencimento %}
-  <div class="banner-aviso" ...>
-    {% if assinatura and assinatura.em_teste %}
-      ⏳ Período de Teste ativo até: <strong>{{ empresa.data_vencimento }}</strong>
-    {% else %}
-      ✅ Plano ativo até: <strong>{{ empresa.data_vencimento }}</strong>
-    {% endif %}
-    <a href="...">Falar com Suporte</a>
-  </div>
-{% endif %}
+        <div class="banner-trial">
+            <span>
+                {% if assinatura and assinatura.em_teste %}
+                    ⏳ Período de Teste ativo até: <strong>{{ empresa.data_vencimento }}</strong>
+                {% else %}
+                    ✅ Plano ativo até: <strong>{{ empresa.data_vencimento }}</strong>
+                {% endif %}
+            </span>
+            <a href="https://wa.me/5531999999999" target="_blank" rel="noopener noreferrer" style="color:#ffcc00;font-weight:bold;text-decoration:none;">
+                <i class="fa-brands fa-whatsapp"></i> Falar com Suporte
+            </a>
+        </div>
+        {% endif %}
 
         <!-- ABAS DO SISTEMA -->
         <div class="tabs-bar">
@@ -540,9 +565,9 @@
 
                             <div class="os-actions">
                                 <a href="{{ url_for('imprimir_os', codigo_os=codigo) }}" target="_blank" class="btn-action btn-print"><i class="fa-solid fa-print"></i> Imprimir OS</a>
-                                <button class="btn-action btn-edit" onclick="prepararEdicaoOS('{{ codigo }}')"><i class="fa-solid fa-pen-to-square"></i> Editar</button>
-                                <button class="btn-action btn-delete" onclick="excluirOS('{{ codigo }}')"><i class="fa-solid fa-trash"></i> Excluir</button>
-                                <button class="btn-action btn-whatsapp-os" onclick="enviarWhatsAppCompleto('{{ os.telefone }}', '{{ codigo }}', '{{ os.cliente }}', '{{ os.aparelho }}', '{{ os.status }}', '{{ os.valor }}', '{{ os.relatorio|default('Avaliação concluída', true) }}', '{{ os.garantia }}', '{{ os.termos|default('Garantia legal conforme CDC.', true) }}')"><i class="fa-brands fa-whatsapp"></i> Enviar WhatsApp</button>
+                                <button type="button" class="btn-action btn-edit" onclick="prepararEdicaoOS('{{ codigo|e }}')"><i class="fa-solid fa-pen-to-square"></i> Editar</button>
+                                <button type="button" class="btn-action btn-delete" onclick="excluirOS('{{ codigo|e }}')"><i class="fa-solid fa-trash"></i> Excluir</button>
+                                <button type="button" class="btn-action btn-whatsapp-os" onclick="enviarWhatsAppPorCodigo('{{ codigo|e }}')"><i class="fa-brands fa-whatsapp"></i> Enviar WhatsApp</button>
                             </div>
                         </div>
                         {% endfor %}
@@ -587,7 +612,7 @@
                         <div class="form-row-2">
                             <div class="form-group">
                                 <label>Tipo</label>
-                                <select id="caixa_tipo">
+                                <select id="caixa_tipo" onchange="preencherPrecoProduto()">
                                     <option value="entrada">Entrada / Venda</option>
                                     <option value="saida">Saída / Despesa</option>
                                 </select>
@@ -615,7 +640,7 @@
                             </div>
                             <div class="form-group">
                                 <label>Quantidade</label>
-                                <input type="number" id="caixa_quantidade" min="1" value="1">
+                                <input type="number" id="caixa_quantidade" min="1" value="1" onchange="preencherPrecoProduto()">
                             </div>
                         </div>
 
@@ -781,6 +806,8 @@
 
     </div>
 
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
     <!-- SCRIPTS DO PAINEL -->
     <script>
         const ordensDados = {{ ordens|tojson }};
@@ -789,12 +816,63 @@
         let chartMensal = null;
         let cacheProdutos = [];
         let cacheFornecedores = [];
+        let cacheCaixa = [];
 
-        function trocarAba(tabId) {
+        function mostrarToast(mensagem, tipo = 'ok') {
+            const container = document.getElementById('toastContainer');
+            const div = document.createElement('div');
+            div.className = `toast ${tipo}`;
+            div.textContent = mensagem || 'Operação concluída.';
+            container.appendChild(div);
+            setTimeout(() => {
+                div.remove();
+            }, 3800);
+        }
+
+        function escaparHtml(valor) {
+            return String(valor ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        async function apiJson(url, payload = null) {
+            const opcoes = payload
+                ? {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                }
+                : { method: 'GET' };
+
+            const resp = await fetch(url, opcoes);
+            let data = {};
+            try {
+                data = await resp.json();
+            } catch (_) {
+                data = { sucesso: false, mensagem: 'Resposta inválida do servidor.' };
+            }
+            if (!resp.ok && data.sucesso === undefined) {
+                data.sucesso = false;
+            }
+            return data;
+        }
+
+        function trocarAba(tabId, salvar = true) {
+            const painel = document.getElementById(tabId);
+            const botao = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+            if (!painel || !botao) return;
+
             document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            document.getElementById(tabId).classList.add('active');
-            document.querySelector(`.tab-btn[data-tab="${tabId}"]`).classList.add('active');
+            painel.classList.add('active');
+            botao.classList.add('active');
+
+            if (salvar) {
+                try { localStorage.setItem('painel_aba_ativa', tabId); } catch (_) {}
+            }
 
             if (tabId === 'tab-caixa') {
                 carregarCaixa();
@@ -807,8 +885,9 @@
         }
 
         function renderGraficos(graficos) {
-            const sem = graficos.semanal || { labels: [], entradas: [], saidas: [] };
-            const men = graficos.mensal || { labels: [], entradas: [], saidas: [] };
+            const dados = graficos || {};
+            const sem = dados.semanal || { labels: [], entradas: [], saidas: [] };
+            const men = dados.mensal || { labels: [], entradas: [], saidas: [] };
 
             const ctxSem = document.getElementById('graficoSemanal').getContext('2d');
             if (chartSemanal) chartSemanal.destroy();
@@ -854,10 +933,10 @@
         }
 
         async function carregarCaixa() {
-            const resp = await fetch('/api/caixa');
-            const data = await resp.json();
+            const data = await apiJson('/api/caixa');
             if (!data.sucesso) return;
 
+            cacheCaixa = data.movimentacoes || [];
             document.getElementById('caixaEntradas').innerText = data.resumo.entradas_formatado;
             document.getElementById('caixaSaidas').innerText = data.resumo.saidas_formatado;
             document.getElementById('caixaSaldo').innerText = data.resumo.saldo_formatado;
@@ -865,27 +944,27 @@
             const tbody = document.getElementById('tabelaCaixaBody');
             tbody.innerHTML = '';
 
-            if (!data.movimentacoes.length) {
+            if (!cacheCaixa.length) {
                 tbody.innerHTML = '<tr><td colspan="4" style="color:#888;">Nenhuma movimentação registrada.</td></tr>';
             } else {
-                data.movimentacoes.forEach(m => {
+                cacheCaixa.forEach(m => {
                     const isOs = m.origem === 'os_entregue';
-                    const badgeOs = isOs ? `<span class="tag-os">${m.os_codigo || 'OS'}</span>` : '';
+                    const badgeOs = isOs ? `<span class="tag-os">${escaparHtml(m.os_codigo || 'OS')}</span>` : '';
                     const tipoClasse = m.tipo === 'saida' ? 'tag-saida' : 'tag-entrada';
                     const sinal = m.tipo === 'saida' ? '-' : '+';
 
                     const btnEditar = m.editavel
-                        ? `<button type="button" class="btn-action btn-edit" onclick="prepararEdicaoCaixa(${m.id}, '${m.tipo}', '${(m.forma_pagamento || 'Pix').replace(/'/g, "\\'")}', '${(m.descricao || '').replace(/'/g, "\\'")}', '${String(m.valor).replace('.', ',')}')"><i class="fa-solid fa-pen"></i></button>`
+                        ? `<button type="button" class="btn-action btn-edit" onclick="prepararEdicaoCaixa(${Number(m.id)})"><i class="fa-solid fa-pen"></i></button>`
                         : '';
 
                     tbody.innerHTML += `
                         <tr>
-                            <td>${m.data_movimento}</td>
-                            <td>${m.descricao} ${badgeOs}</td>
-                            <td class="${tipoClasse}">${sinal} ${m.valor_formatado}</td>
+                            <td>${escaparHtml(m.data_movimento)}</td>
+                            <td>${escaparHtml(m.descricao)} ${badgeOs}</td>
+                            <td class="${tipoClasse}">${sinal} ${escaparHtml(m.valor_formatado)}</td>
                             <td style="white-space:nowrap;">
                                 ${btnEditar}
-                                <button type="button" class="btn-action btn-delete" onclick="excluirCaixa(${m.id}, ${isOs})"><i class="fa-solid fa-trash"></i></button>
+                                <button type="button" class="btn-action btn-delete" onclick="excluirCaixa(${Number(m.id)}, ${isOs ? 'true' : 'false'})"><i class="fa-solid fa-trash"></i></button>
                             </td>
                         </tr>
                     `;
@@ -906,12 +985,14 @@
             document.getElementById('caixa_valor').value = total;
         }
 
-        function prepararEdicaoCaixa(id, tipo, pagamento, descricao, valor) {
-            document.getElementById('caixa_edit_id').value = id;
-            document.getElementById('caixa_tipo').value = tipo;
-            document.getElementById('caixa_pagamento').value = pagamento;
-            document.getElementById('caixa_descricao').value = descricao;
-            document.getElementById('caixa_valor').value = valor;
+        function prepararEdicaoCaixa(id) {
+            const m = cacheCaixa.find(item => Number(item.id) === Number(id));
+            if (!m) return;
+            document.getElementById('caixa_edit_id').value = m.id;
+            document.getElementById('caixa_tipo').value = m.tipo || 'entrada';
+            document.getElementById('caixa_pagamento').value = m.forma_pagamento || 'Pix';
+            document.getElementById('caixa_descricao').value = m.descricao || '';
+            document.getElementById('caixa_valor').value = String(m.valor ?? '0').replace('.', ',');
             document.getElementById('caixaProdutoRow').style.display = 'none';
             document.getElementById('caixaFormTitulo').innerHTML = '<i class="fa-solid fa-pen"></i> Editando Movimentação';
             document.getElementById('btnSalvarCaixa').innerText = 'Salvar Alterações';
@@ -941,13 +1022,8 @@
                 valor: document.getElementById('caixa_valor').value
             };
 
-            const resp = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            const res = await resp.json();
-            alert(res.mensagem);
+            const res = await apiJson(url, payload);
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
             if (res.sucesso) {
                 resetarFormCaixa();
                 carregarCaixa();
@@ -964,27 +1040,21 @@
                 if (!confirm('Deseja excluir esta movimentação do caixa?')) return;
             }
 
-            const resp = await fetch('/api/caixa/excluir', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, confirmar_os: confirmarOs })
-            });
-            const res = await resp.json();
-            alert(res.mensagem);
+            const res = await apiJson('/api/caixa/excluir', { id, confirmar_os: confirmarOs });
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
             if (res.sucesso) carregarCaixa();
         }
 
         async function carregarProdutos() {
-            const resp = await fetch('/api/produtos');
-            const data = await resp.json();
+            const data = await apiJson('/api/produtos');
             if (!data.sucesso) return;
-            cacheProdutos = data.produtos;
+            cacheProdutos = data.produtos || [];
 
             const selectCaixa = document.getElementById('caixa_produto_id');
             const valorAtual = selectCaixa.value;
             selectCaixa.innerHTML = '<option value="">-- Lançamento avulso --</option>';
             cacheProdutos.forEach(p => {
-                selectCaixa.innerHTML += `<option value="${p.id}" data-venda="${p.preco_venda}" data-custo="${p.preco_custo}">${p.nome} (Estoque: ${p.estoque})</option>`;
+                selectCaixa.innerHTML += `<option value="${Number(p.id)}" data-venda="${escaparHtml(p.preco_venda)}" data-custo="${escaparHtml(p.preco_custo)}">${escaparHtml(p.nome)} (Estoque: ${Number(p.estoque)})</option>`;
             });
             if (valorAtual) selectCaixa.value = valorAtual;
 
@@ -997,12 +1067,12 @@
             cacheProdutos.forEach(p => {
                 tbody.innerHTML += `
                     <tr>
-                        <td><strong>${p.nome}</strong><br><span style="color:#888;font-size:11px;">${p.fornecedor_nome || 'Sem fornecedor'}</span></td>
-                        <td>R$ ${Number(p.preco_venda).toFixed(2).replace('.', ',')}</td>
-                        <td>${p.estoque}</td>
+                        <td><strong>${escaparHtml(p.nome)}</strong><br><span style="color:#888;font-size:11px;">${escaparHtml(p.fornecedor_nome || 'Sem fornecedor')}</span></td>
+                        <td>R$ ${Number(p.preco_venda || 0).toFixed(2).replace('.', ',')}</td>
+                        <td>${Number(p.estoque || 0)}</td>
                         <td style="white-space:nowrap;">
-                            <button type="button" class="btn-action btn-edit" onclick="prepararEdicaoProduto(${p.id})"><i class="fa-solid fa-pen"></i></button>
-                            <button type="button" class="btn-action btn-delete" onclick="excluirProduto(${p.id})"><i class="fa-solid fa-trash"></i></button>
+                            <button type="button" class="btn-action btn-edit" onclick="prepararEdicaoProduto(${Number(p.id)})"><i class="fa-solid fa-pen"></i></button>
+                            <button type="button" class="btn-action btn-delete" onclick="excluirProduto(${Number(p.id)})"><i class="fa-solid fa-trash"></i></button>
                         </td>
                     </tr>
                 `;
@@ -1010,16 +1080,16 @@
         }
 
         function prepararEdicaoProduto(id) {
-            const p = cacheProdutos.find(item => item.id === id);
+            const p = cacheProdutos.find(item => Number(item.id) === Number(id));
             if (!p) return;
             document.getElementById('produto_id').value = p.id;
             document.getElementById('produto_nome').value = p.nome;
             document.getElementById('produto_sku').value = p.sku || '';
             document.getElementById('produto_categoria').value = p.categoria || '';
             document.getElementById('produto_fornecedor_id').value = p.fornecedor_id || '';
-            document.getElementById('produto_custo').value = Number(p.preco_custo).toFixed(2).replace('.', ',');
-            document.getElementById('produto_venda').value = Number(p.preco_venda).toFixed(2).replace('.', ',');
-            document.getElementById('produto_estoque').value = p.estoque;
+            document.getElementById('produto_custo').value = Number(p.preco_custo || 0).toFixed(2).replace('.', ',');
+            document.getElementById('produto_venda').value = Number(p.preco_venda || 0).toFixed(2).replace('.', ',');
+            document.getElementById('produto_estoque').value = p.estoque ?? 0;
             document.getElementById('produtoFormTitulo').innerHTML = '<i class="fa-solid fa-box"></i> Editando Produto';
         }
 
@@ -1035,22 +1105,17 @@
         document.getElementById('formProduto').addEventListener('submit', async function(e) {
             e.preventDefault();
             const idVal = document.getElementById('produto_id').value;
-            const resp = await fetch('/api/produtos/salvar', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: idVal ? parseInt(idVal, 10) : undefined,
-                    nome: document.getElementById('produto_nome').value,
-                    sku: document.getElementById('produto_sku').value,
-                    categoria: document.getElementById('produto_categoria').value,
-                    fornecedor_id: document.getElementById('produto_fornecedor_id').value || null,
-                    preco_custo: document.getElementById('produto_custo').value,
-                    preco_venda: document.getElementById('produto_venda').value,
-                    estoque: parseInt(document.getElementById('produto_estoque').value || '0', 10)
-                })
+            const res = await apiJson('/api/produtos/salvar', {
+                id: idVal ? parseInt(idVal, 10) : undefined,
+                nome: document.getElementById('produto_nome').value,
+                sku: document.getElementById('produto_sku').value,
+                categoria: document.getElementById('produto_categoria').value,
+                fornecedor_id: document.getElementById('produto_fornecedor_id').value || null,
+                preco_custo: document.getElementById('produto_custo').value,
+                preco_venda: document.getElementById('produto_venda').value,
+                estoque: parseInt(document.getElementById('produto_estoque').value || '0', 10)
             });
-            const res = await resp.json();
-            alert(res.mensagem);
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
             if (res.sucesso) {
                 resetarFormProduto();
                 carregarProdutos();
@@ -1059,27 +1124,21 @@
 
         async function excluirProduto(id) {
             if (!confirm('Excluir este produto?')) return;
-            const resp = await fetch('/api/produtos/excluir', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id })
-            });
-            const res = await resp.json();
-            alert(res.mensagem);
+            const res = await apiJson('/api/produtos/excluir', { id });
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
             if (res.sucesso) carregarProdutos();
         }
 
         async function carregarFornecedores() {
-            const resp = await fetch('/api/fornecedores');
-            const data = await resp.json();
+            const data = await apiJson('/api/fornecedores');
             if (!data.sucesso) return;
-            cacheFornecedores = data.fornecedores;
+            cacheFornecedores = data.fornecedores || [];
 
             const selectForn = document.getElementById('produto_fornecedor_id');
             const atual = selectForn.value;
             selectForn.innerHTML = '<option value="">-- Sem fornecedor --</option>';
             cacheFornecedores.forEach(f => {
-                selectForn.innerHTML += `<option value="${f.id}">${f.nome}</option>`;
+                selectForn.innerHTML += `<option value="${Number(f.id)}">${escaparHtml(f.nome)}</option>`;
             });
             if (atual) selectForn.value = atual;
 
@@ -1092,11 +1151,11 @@
             cacheFornecedores.forEach(f => {
                 tbody.innerHTML += `
                     <tr>
-                        <td><strong>${f.nome}</strong><br><span style="color:#888;font-size:11px;">${f.categoria || ''}</span></td>
-                        <td>${f.contato || '-'}<br><span style="color:#888;font-size:11px;">${f.telefone || ''}</span></td>
+                        <td><strong>${escaparHtml(f.nome)}</strong><br><span style="color:#888;font-size:11px;">${escaparHtml(f.categoria || '')}</span></td>
+                        <td>${escaparHtml(f.contato || '-')}<br><span style="color:#888;font-size:11px;">${escaparHtml(f.telefone || '')}</span></td>
                         <td style="white-space:nowrap;">
-                            <button type="button" class="btn-action btn-edit" onclick="prepararEdicaoFornecedor(${f.id})"><i class="fa-solid fa-pen"></i></button>
-                            <button type="button" class="btn-action btn-delete" onclick="excluirFornecedor(${f.id})"><i class="fa-solid fa-trash"></i></button>
+                            <button type="button" class="btn-action btn-edit" onclick="prepararEdicaoFornecedor(${Number(f.id)})"><i class="fa-solid fa-pen"></i></button>
+                            <button type="button" class="btn-action btn-delete" onclick="excluirFornecedor(${Number(f.id)})"><i class="fa-solid fa-trash"></i></button>
                         </td>
                     </tr>
                 `;
@@ -1104,7 +1163,7 @@
         }
 
         function prepararEdicaoFornecedor(id) {
-            const f = cacheFornecedores.find(item => item.id === id);
+            const f = cacheFornecedores.find(item => Number(item.id) === Number(id));
             if (!f) return;
             document.getElementById('fornecedor_id').value = f.id;
             document.getElementById('fornecedor_nome').value = f.nome;
@@ -1125,21 +1184,16 @@
         document.getElementById('formFornecedor').addEventListener('submit', async function(e) {
             e.preventDefault();
             const idVal = document.getElementById('fornecedor_id').value;
-            const resp = await fetch('/api/fornecedores/salvar', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: idVal ? parseInt(idVal, 10) : undefined,
-                    nome: document.getElementById('fornecedor_nome').value,
-                    contato: document.getElementById('fornecedor_contato').value,
-                    telefone: document.getElementById('fornecedor_telefone').value,
-                    documento: document.getElementById('fornecedor_documento').value,
-                    categoria: document.getElementById('fornecedor_categoria').value,
-                    observacoes: document.getElementById('fornecedor_obs').value
-                })
+            const res = await apiJson('/api/fornecedores/salvar', {
+                id: idVal ? parseInt(idVal, 10) : undefined,
+                nome: document.getElementById('fornecedor_nome').value,
+                contato: document.getElementById('fornecedor_contato').value,
+                telefone: document.getElementById('fornecedor_telefone').value,
+                documento: document.getElementById('fornecedor_documento').value,
+                categoria: document.getElementById('fornecedor_categoria').value,
+                observacoes: document.getElementById('fornecedor_obs').value
             });
-            const res = await resp.json();
-            alert(res.mensagem);
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
             if (res.sucesso) {
                 resetarFormFornecedor();
                 carregarFornecedores();
@@ -1148,25 +1202,15 @@
 
         async function excluirFornecedor(id) {
             if (!confirm('Excluir este fornecedor?')) return;
-            const resp = await fetch('/api/fornecedores/excluir', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id })
-            });
-            const res = await resp.json();
-            alert(res.mensagem);
+            const res = await apiJson('/api/fornecedores/excluir', { id });
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
             if (res.sucesso) carregarFornecedores();
         }
 
         document.getElementById('telefone_cliente').addEventListener('blur', async function() {
             const tel = this.value.trim();
             if (tel.length >= 8) {
-                const resp = await fetch('/api/buscar-cliente', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ telefone: tel })
-                });
-                const res = await resp.json();
+                const res = await apiJson('/api/buscar-cliente', { telefone: tel });
                 if (res.encontrado) {
                     document.getElementById('nome_cliente').value = res.nome;
                     if (res.endereco) document.getElementById('endereco_cliente').value = res.endereco;
@@ -1206,21 +1250,15 @@
             };
 
             const url = codigoEdit ? '/api/editar-os' : '/api/criar-os';
-            const resp = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(dados)
-            });
-
-            const res = await resp.json();
-            alert(res.mensagem);
+            const res = await apiJson(url, dados);
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
 
             if (res.sucesso) {
-                if (statusSelecionado === "Pronto para Retirada") {
+                if (statusSelecionado === 'Pronto para Retirada') {
                     const codGerado = res.codigo_os || codigoEdit;
                     enviarWhatsAppCompleto(telefoneVal, codGerado, nomeVal, aparelhoVal, statusSelecionado, valorVal, relatorioVal, garantiaVal, termosVal);
                 }
-                location.reload();
+                setTimeout(() => location.reload(), 550);
             }
         });
 
@@ -1229,98 +1267,111 @@
             if (!os) return;
 
             document.getElementById('edit_codigo_os').value = codigo;
-            document.getElementById('nome_cliente').value = os.cliente;
-            document.getElementById('telefone_cliente').value = os.telefone;
+            document.getElementById('nome_cliente').value = os.cliente || '';
+            document.getElementById('telefone_cliente').value = os.telefone || '';
             document.getElementById('endereco_cliente').value = os.endereco || '';
-            document.getElementById('aparelho').value = os.aparelho;
-            document.getElementById('defeito_relatado').value = os.defeito;
+            document.getElementById('aparelho').value = os.aparelho || '';
+            document.getElementById('defeito_relatado').value = os.defeito || '';
             document.getElementById('relatorio_tecnico').value = os.relatorio || '';
-            document.getElementById('valor_servico').value = os.valor;
-            document.getElementById('tempo_garantia').value = os.garantia;
-            document.getElementById('termos_garantia').value = os.termos;
-            document.getElementById('status_os').value = os.status;
+            document.getElementById('valor_servico').value = os.valor || 'A definir';
+            document.getElementById('tempo_garantia').value = os.garantia || '90 Dias';
+            document.getElementById('termos_garantia').value = os.termos || '';
+            document.getElementById('status_os').value = os.status || 'Em Análise Técnica';
+
+            const avariasLista = Array.isArray(os.avarias)
+                ? os.avarias
+                : (typeof os.avarias === 'string' ? os.avarias.split(',').map(s => s.trim()) : []);
 
             document.querySelectorAll('.chk-avaria').forEach(chk => {
-                chk.checked = os.avarias.includes(chk.value);
+                chk.checked = avariasLista.includes(chk.value);
             });
 
-            document.getElementById('formTitulo').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> Editando ${codigo}`;
-            document.getElementById('btnSalvarOS').innerText = "Guardar Alterações";
-            document.getElementById('btnCancelarEdicao').style.display = "block";
+            document.getElementById('formTitulo').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> Editando ${escaparHtml(codigo)}`;
+            document.getElementById('btnSalvarOS').innerText = 'Guardar Alterações';
+            document.getElementById('btnCancelarEdicao').style.display = 'block';
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
         function resetarFormularioOS() {
             document.getElementById('edit_codigo_os').value = '';
             document.getElementById('formOS').reset();
-            document.getElementById('formTitulo').innerHTML = `<i class="fa-solid fa-plus-circle"></i> Abrir Nova Ordem de Serviço`;
-            document.getElementById('btnSalvarOS').innerText = "Gerar Ordem de Serviço";
-            document.getElementById('btnCancelarEdicao').style.display = "none";
+            document.getElementById('formTitulo').innerHTML = '<i class="fa-solid fa-plus-circle"></i> Abrir Nova Ordem de Serviço';
+            document.getElementById('btnSalvarOS').innerText = 'Gerar Ordem de Serviço';
+            document.getElementById('btnCancelarEdicao').style.display = 'none';
         }
 
         async function excluirOS(codigo) {
             if (!confirm(`Tem certeza que deseja excluir a Ordem de Serviço ${codigo}?`)) return;
 
-            const resp = await fetch('/api/excluir-os', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ codigo_os: codigo })
-            });
+            const res = await apiJson('/api/excluir-os', { codigo_os: codigo });
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
+            if (res.sucesso) setTimeout(() => location.reload(), 550);
+        }
 
-            const res = await resp.json();
-            alert(res.mensagem);
-            if (res.sucesso) location.reload();
+        function enviarWhatsAppPorCodigo(codigo) {
+            const os = ordensDados[codigo];
+            if (!os) return;
+            enviarWhatsAppCompleto(
+                os.telefone || '',
+                codigo,
+                os.cliente || '',
+                os.aparelho || '',
+                os.status || '',
+                os.valor || 'A definir',
+                os.relatorio || 'Avaliação concluída',
+                os.garantia || '90 Dias',
+                os.termos || 'Garantia legal conforme CDC.'
+            );
         }
 
         function enviarWhatsAppCompleto(telefone, codigo, cliente, aparelho, status, valor, relatorio, garantia, termos) {
-            let telLimpo = telefone.replace(/\D/g, '');
+            let telLimpo = String(telefone || '').replace(/\D/g, '');
             if (!telLimpo.startsWith('55')) {
                 telLimpo = '55' + telLimpo;
             }
 
-            let msg = `Olá *${cliente}*! Passando para atualizar sobre a sua Ordem de Serviço (*${codigo}*):\n\n` +
-                      `📱 *Aparelho:* ${aparelho}\n` +
-                      `🔄 *Status Atual:* ${status}\n` +
-                      `🛠️ *Relatório Técnico:* ${relatorio}\n` +
-                      `💰 *Valor / Orçamento:* ${valor}\n` +
-                      `🛡️ *Garantia:* ${garantia}\n\n` +
-                      `📜 *Termos:* ${termos}\n\n` +
-                      `Agradecemos a preferência! Pode vir retirar o seu aparelho na nossa loja.`;
+            const msg = `Olá *${cliente}*! Passando para atualizar sobre a sua Ordem de Serviço (*${codigo}*):\n\n` +
+                        `📱 *Aparelho:* ${aparelho}\n` +
+                        `🔄 *Status Atual:* ${status}\n` +
+                        `🛠️ *Relatório Técnico:* ${relatorio}\n` +
+                        `💰 *Valor / Orçamento:* ${valor}\n` +
+                        `🛡️ *Garantia:* ${garantia}\n\n` +
+                        `📜 *Termos:* ${termos}\n\n` +
+                        `Agradecemos a preferência! Pode vir retirar o seu aparelho na nossa loja.`;
 
-            let url = `https://wa.me/${telLimpo}?text=${encodeURIComponent(msg)}`;
-            window.open(url, '_blank');
+            const url = `https://wa.me/${telLimpo}?text=${encodeURIComponent(msg)}`;
+            window.open(url, '_blank', 'noopener,noreferrer');
         }
 
         function filtrarOrdens() {
             const termo = document.getElementById('pesquisaOS').value.toLowerCase();
             document.querySelectorAll('.os-card').forEach(card => {
-                const codigo = card.getAttribute('data-codigo').toLowerCase();
-                const cliente = card.getAttribute('data-cliente').toLowerCase();
-                if (codigo.includes(termo) || cliente.includes(termo)) {
-                    card.style.display = "block";
-                } else {
-                    card.style.display = "none";
-                }
+                const codigo = (card.getAttribute('data-codigo') || '').toLowerCase();
+                const cliente = (card.getAttribute('data-cliente') || '').toLowerCase();
+                card.style.display = (codigo.includes(termo) || cliente.includes(termo)) ? 'block' : 'none';
             });
         }
 
         document.getElementById('formMudarSenha').addEventListener('submit', async function(e) {
             e.preventDefault();
-            const resp = await fetch('/api/mudar-senha', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    senha_atual: document.getElementById('senha_atual').value,
-                    nova_senha: document.getElementById('nova_senha').value
-                })
+            const res = await apiJson('/api/mudar-senha', {
+                senha_atual: document.getElementById('senha_atual').value,
+                nova_senha: document.getElementById('nova_senha').value
             });
-            const res = await resp.json();
-            alert(res.mensagem);
+            mostrarToast(res.mensagem, res.sucesso ? 'ok' : 'err');
             if (res.sucesso) this.reset();
         });
 
         // Inicializa dados dos gráficos já renderizados no SSR
         renderGraficos(graficosIniciais);
+
+        // Restaura aba salva se houver
+        try {
+            const abaSalva = localStorage.getItem('painel_aba_ativa');
+            if (abaSalva && abaSalva !== 'tab-os') {
+                trocarAba(abaSalva, false);
+            }
+        } catch (_) {}
     </script>
 </body>
 </html>

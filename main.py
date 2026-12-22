@@ -82,6 +82,20 @@ def parse_data_br(data_str):
     return None
 
 
+def parse_filtro_mes(mes_str):
+    """Aceita 'YYYY-MM' ou 'MM/YYYY' e retorna (ano, mes) ou None."""
+    if not mes_str:
+        return None
+    texto = str(mes_str).strip()
+    for fmt in ("%Y-%m", "%m/%Y"):
+        try:
+            dt = datetime.strptime(texto, fmt)
+            return dt.year, dt.month
+        except ValueError:
+            continue
+    return None
+
+
 def validar_senha_forte(senha):
     if not senha or len(senha) < 8:
         return False, "A senha deve ter pelo menos 8 caracteres."
@@ -350,8 +364,6 @@ def obter_status_assinatura(empresa, persistir=False):
 
     ativo_valido = bool(empresa.ativo) and not vencido
 
-    # Considera período de teste apenas quando criado recentemente (até 7 dias)
-    # e com vencimento curto (até 7 dias a partir da criação), nunca datas futuras longas.
     em_teste = False
     if ativo_valido and criacao_dt is not None and venc_dt is not None:
         duracao_inicial = (venc_dt.date() - criacao_dt.date()).days
@@ -525,6 +537,79 @@ def calcular_resumo_caixa(empresa_id):
     return lista_movs, resumo, graficos
 
 
+def calcular_faturamento_filtrado(empresa_id, mes=None, data_inicio=None, data_fim=None, campo_data="atualizacao"):
+    ordens_bd = OrdemServico.query.filter_by(empresa_id=empresa_id).order_by(OrdemServico.id.desc()).all()
+
+    filtro_ym = parse_filtro_mes(mes)
+    dt_ini = parse_data_br(data_inicio)
+    dt_fim = parse_data_br(data_fim)
+    data_ini_only = dt_ini.date() if dt_ini else None
+    data_fim_only = dt_fim.date() if dt_fim else None
+
+    meses_set = set()
+    os_filtradas = []
+    faturamento_total = 0.0
+    os_abertas = 0
+    os_concluidas = 0
+
+    for os_item in ordens_bd:
+        dt_ref = (
+            parse_data_mov(os_item.data_criacao)
+            if campo_data == "criacao"
+            else (parse_data_mov(os_item.data_atualizacao) or parse_data_mov(os_item.data_criacao))
+        )
+
+        dt_para_mes = parse_data_mov(os_item.data_atualizacao) or parse_data_mov(os_item.data_criacao)
+        if dt_para_mes:
+            meses_set.add(dt_para_mes.strftime("%Y-%m"))
+
+        if filtro_ym:
+            if not dt_ref or (dt_ref.year, dt_ref.month) != filtro_ym:
+                continue
+
+        if data_ini_only:
+            if not dt_ref or dt_ref.date() < data_ini_only:
+                continue
+
+        if data_fim_only:
+            if not dt_ref or dt_ref.date() > data_fim_only:
+                continue
+
+        if os_item.status in ["Pronto para Retirada", "Entregue"]:
+            os_concluidas += 1
+        else:
+            os_abertas += 1
+
+        valor_num = parse_valor_moeda(os_item.valor)
+        if valor_num is not None:
+            faturamento_total += valor_num
+
+        os_filtradas.append({
+            "codigo": os_item.codigo,
+            "cliente": os_item.cliente,
+            "aparelho": os_item.aparelho,
+            "status": os_item.status,
+            "valor": os_item.valor,
+            "valor_numerico": valor_num if valor_num is not None else 0.0,
+            "data_criacao": os_item.data_criacao or "Não registrada",
+            "data_atualizacao": os_item.data_atualizacao or os_item.data_criacao or "Não registrada",
+        })
+
+    ticket_medio = (faturamento_total / os_concluidas) if os_concluidas > 0 else 0.0
+    meses_ordenados = sorted(meses_set, reverse=True)
+
+    return {
+        "faturamento": formatar_brl(faturamento_total),
+        "faturamento_numerico": round(faturamento_total, 2),
+        "ticket_medio": formatar_brl(ticket_medio),
+        "os_abertas": os_abertas,
+        "os_concluidas": os_concluidas,
+        "total_os": len(os_filtradas),
+        "meses_disponiveis": meses_ordenados,
+        "ordens_periodo": os_filtradas,
+    }
+
+
 # --- ROTAS PRINCIPAIS & AUTOATENDIMENTO ---
 
 @app.route('/')
@@ -661,6 +746,7 @@ def admin():
     faturamento_total = 0.0
     os_abertas = 0
     os_concluidas = 0
+    meses_set = set()
 
     ordens_dict = {}
     for os_item in ordens_bd:
@@ -672,6 +758,10 @@ def admin():
         valor_num = parse_valor_moeda(os_item.valor)
         if valor_num is not None:
             faturamento_total += valor_num
+
+        dt_ref = parse_data_mov(os_item.data_atualizacao) or parse_data_mov(os_item.data_criacao)
+        if dt_ref:
+            meses_set.add(dt_ref.strftime("%Y-%m"))
 
         if os_item.avarias:
             avarias_lista = [a.strip() for a in os_item.avarias.split(",") if a.strip()] if isinstance(
@@ -702,7 +792,8 @@ def admin():
         "ticket_medio": formatar_brl(ticket_medio),
         "os_abertas": os_abertas,
         "os_concluidas": os_concluidas,
-        "total_os": len(ordens_bd)
+        "total_os": len(ordens_bd),
+        "meses_disponiveis": sorted(meses_set, reverse=True),
     }
 
     movs_caixa, resumo_caixa, graficos_caixa = calcular_resumo_caixa(empresa_id)
@@ -721,6 +812,27 @@ def admin():
         fornecedores=fornecedores_bd,
         produtos=produtos_bd
     )
+
+
+@app.route('/api/faturamento', methods=['GET'])
+def api_faturamento():
+    if not session.get('tecnico_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
+
+    empresa_id = session.get('empresa_id', 1)
+    mes = request.args.get('mes')
+    data_inicio = request.args.get('data_inicio')
+    data_fim = request.args.get('data_fim')
+    campo_data = request.args.get('campo_data', 'atualizacao')
+
+    resultado = calcular_faturamento_filtrado(
+        empresa_id=empresa_id,
+        mes=mes,
+        data_inicio=data_inicio,
+        data_fim=data_fim,
+        campo_data=campo_data
+    )
+    return jsonify({"sucesso": True, **resultado})
 
 
 @app.route('/admin/imprimir/<codigo_os>')

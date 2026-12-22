@@ -1,10 +1,228 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recibo - {{ codigo_os }}</title>
+    <style>
+        :root {
+            --cor-primaria: {{ empresa.cor_primaria if empresa and empresa.cor_primaria else '#ff3b30' }};
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: #f2f3f5;
+            color: #1f2328;
+            margin: 0;
+            padding: 24px;
+        }
+        .acoes {
+            max-width: 780px;
+            margin: 0 auto 14px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn {
+            background: var(--cor-primaria);
+            color: #fff;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .btn-sec {
+            background: #333;
+        }
+        .recibo {
+            max-width: 780px;
+            margin: 0 auto;
+            background: #fff;
+            border: 1px solid #d8dee4;
+            border-top: 5px solid var(--cor-primaria);
+            border-radius: 8px;
+            padding: 32px;
+        }
+        .topo {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 18px;
+            margin-bottom: 22px;
+        }
+        .topo h1 {
+            margin: 0 0 4px;
+            font-size: 22px;
+            letter-spacing: 0.5px;
+        }
+        .empresa-meta {
+            font-size: 13px;
+            color: #4b5563;
+            line-height: 1.45;
+        }
+        .valor-box {
+            text-align: right;
+            background: #f9fafb;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            padding: 12px 18px;
+            min-width: 170px;
+        }
+        .valor-box small {
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            color: #6b7280;
+            margin-bottom: 4px;
+        }
+        .valor-box strong {
+            font-size: 20px;
+            color: #111827;
+        }
+        .grid-dados {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px 24px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+        .campo span {
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            color: #6b7280;
+            margin-bottom: 2px;
+        }
+        .bloco {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            padding: 14px 16px;
+            margin-bottom: 16px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .bloco strong {
+            display: block;
+            margin-bottom: 4px;
+            color: #111827;
+        }
+        .texto-recibo {
+            font-size: 14px;
+            line-height: 1.65;
+            margin: 0 0 18px;
+        }
+        .assinaturas {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 48px;
+            margin-top: 56px;
+            text-align: center;
+            font-size: 13px;
+            color: #374151;
+        }
+        .assinaturas div {
+            border-top: 1px solid #4b5563;
+            padding-top: 8px;
+        }
+        .rodape-nota {
+            margin-top: 26px;
+            padding-top: 12px;
+            border-top: 1px dashed #cbd5e1;
+            font-size: 11px;
+            color: #6b7280;
+            text-align: center;
+        }
+        @media (max-width: 640px) {
+            .topo, .grid-dados, .assinaturas {
+                grid-template-columns: 1fr;
+                flex-direction: column;
+            }
+            .valor-box { text-align: left; width: 100%; }
+            .recibo { padding: 20px; }
+        }
+        @media print {
+            body { background: #fff; padding: 0; }
+            .acoes { display: none; }
+            .recibo { border: none; border-top-width: 3px; max-width: 100%; padding: 12px; }
+        }
+    </style>
 </head>
 <body>
-$END$
+    <div class="acoes">
+        <button type="button" class="btn" onclick="window.print()">Imprimir / Salvar PDF</button>
+        <button type="button" class="btn btn-sec" onclick="window.close()">Fechar</button>
+    </div>
+
+    <div class="recibo">
+        <div class="topo">
+            <div>
+                <h1>RECIBO DE SERVIÇO</h1>
+                <div class="empresa-meta">
+                    <strong>{{ empresa.nome }}</strong><br>
+                    OS: <strong>{{ codigo_os }}</strong>
+                    {% if os.data_atualizacao %} · Atualizado em: {{ os.data_atualizacao }}{% elif os.data_criacao %} · Emitido em: {{ os.data_criacao }}{% endif %}
+                </div>
+            </div>
+            <div class="valor-box">
+                <small>Valor</small>
+                <strong>{{ os.valor or 'A definir' }}</strong>
+            </div>
+        </div>
+
+        <p class="texto-recibo">
+            Recebi de <strong>{{ os.cliente }}</strong>
+            {% set doc = os.documento or os.cpf_cnpj %}
+            {% if doc %}(CPF/CNPJ: <strong>{{ doc }}</strong>){% endif %}
+            {% if os.telefone %}· Tel.: {{ os.telefone }}{% endif %}
+            o valor referente ao atendimento da Ordem de Serviço <strong>{{ codigo_os }}</strong>,
+            equipamento <strong>{{ os.aparelho }}</strong>.
+        </p>
+
+        <div class="grid-dados">
+            <div class="campo">
+                <span>Status da OS</span>
+                <strong>{{ os.status or '-' }}</strong>
+            </div>
+            <div class="campo">
+                <span>Forma de Pagamento</span>
+                <strong>{{ os.forma_pagamento or 'Não informada' }}</strong>
+            </div>
+            <div class="campo">
+                <span>Garantia</span>
+                <strong>{{ os.garantia or '90 Dias' }}</strong>
+            </div>
+            <div class="campo">
+                <span>Endereço do Cliente</span>
+                <strong>{{ os.endereco or 'Não informado' }}</strong>
+            </div>
+        </div>
+
+        <div class="bloco">
+            <strong>Defeito Relatado / Serviço Executado</strong>
+            {{ os.relatorio or os.defeito or 'Sem descrição registrada.' }}
+        </div>
+
+        {% if os.termos %}
+        <div class="bloco">
+            <strong>Termos e Condições de Garantia</strong>
+            {{ os.termos }}
+        </div>
+        {% endif %}
+
+        <div class="assinaturas">
+            <div>{{ empresa.nome }}</div>
+            <div>{{ os.cliente }}</div>
+        </div>
+
+        <div class="rodape-nota">
+            Comprovante não fiscal para controle de atendimento e garantia. Não substitui nota fiscal eletrônica (NFS-e/NF-e/NFC-e).
+        </div>
+    </div>
 </body>
 </html>

@@ -359,10 +359,16 @@
     <div class="admin-container">
 
         <!-- BANNER DE PERÍODO DE TESTE / ASSINATURA -->
-        <div class="banner-trial">
-            <span><i class="fa-solid fa-clock-rotate-left"></i> Plano / Período de Teste ativo até: <strong>{{ empresa.data_vencimento or 'Não definida' }}</strong></span>
-            <a href="https://wa.me/5531972148479?text=Olá!%20Gostaria%20de%20renovar%20meu%20plano%20BancadaPro%20para%20a%20loja%20{{ empresa.nome }}" target="_blank" style="color: #ffcc00; font-weight: bold; text-decoration: underline;">Falar com Suporte</a>
-        </div>
+        {% if empresa and empresa.data_vencimento %}
+  <div class="banner-aviso" ...>
+    {% if assinatura and assinatura.em_teste %}
+      ⏳ Período de Teste ativo até: <strong>{{ empresa.data_vencimento }}</strong>
+    {% else %}
+      ✅ Plano ativo até: <strong>{{ empresa.data_vencimento }}</strong>
+    {% endif %}
+    <a href="...">Falar com Suporte</a>
+  </div>
+{% endif %}
 
         <!-- ABAS DO SISTEMA -->
         <div class="tabs-bar">

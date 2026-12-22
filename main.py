@@ -619,6 +619,60 @@ def calcular_faturamento_filtrado(empresa_id, mes=None, data_inicio=None, data_f
     }
 
 
+# --- ROTAS PWA (SW NA RAIZ E MANIFEST DINÂMICO POR LOJA) ---
+
+@app.route('/sw.js')
+def service_worker_raiz():
+    return app.send_static_file('sw.js'), 200, {
+        "Content-Type": "application/javascript; charset=utf-8",
+        "Service-Worker-Allowed": "/",
+        "Cache-Control": "no-cache",
+    }
+
+
+@app.route('/loja/<slug>/manifest.json')
+def manifest_loja(slug):
+    empresa = Empresa.query.filter(db.func.lower(Empresa.slug) == slug.lower()).first_or_404()
+    nome_loja = (empresa.nome or "Bancada Pró").strip()
+    cor_tema = (empresa.cor_primaria or "#ff3b30").strip()
+
+    manifest = {
+        "name": nome_loja,
+        "short_name": nome_loja[:12],
+        "description": f"Painel técnico e ordens de serviço - {nome_loja}",
+        "start_url": f"/login?loja={empresa.slug}",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait-primary",
+        "background_color": "#121212",
+        "theme_color": cor_tema,
+        "icons": [
+            {
+                "src": "/static/icons/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any"
+            },
+            {
+                "src": "/static/icons/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any"
+            },
+            {
+                "src": "/static/icons/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable"
+            }
+        ],
+    }
+    return jsonify(manifest), 200, {
+        "Content-Type": "application/manifest+json; charset=utf-8",
+        "Cache-Control": "no-cache",
+    }
+
+
 # --- ROTAS PRINCIPAIS & AUTOATENDIMENTO ---
 
 @app.route('/')
@@ -692,20 +746,31 @@ def cadastro_loja():
 @app.route('/loja/<slug>')
 def home_loja(slug):
     empresa = Empresa.query.filter(db.func.lower(Empresa.slug) == slug.lower()).first_or_404()
+    session['empresa_id'] = empresa.id
+    session['loja_slug'] = empresa.slug
 
     if not verificar_vencimento_empresa(empresa):
         return render_template('aguardando_ativacao.html', empresa=empresa)
 
     info_assinatura = obter_status_assinatura(empresa)
-    session['empresa_id'] = empresa.id
     return render_template('index.html', empresa=empresa, assinatura=info_assinatura)
 
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     erro = None
-    empresa_id_sessao = session.get('empresa_id', 1)
-    empresa = Empresa.query.get(empresa_id_sessao)
+    loja_param = (request.args.get('loja') or '').strip().lower()
+
+    if loja_param:
+        empresa_param = Empresa.query.filter(db.func.lower(Empresa.slug) == loja_param).first()
+        if empresa_param:
+            session['empresa_id'] = empresa_param.id
+            session['loja_slug'] = empresa_param.slug
+
+    empresa_id_sessao = session.get('empresa_id')
+    empresa = Empresa.query.get(empresa_id_sessao) if empresa_id_sessao else Empresa.query.filter_by(id=1).first()
+    if empresa and not empresa_id_sessao:
+        empresa_id_sessao = empresa.id
 
     if empresa and not verificar_vencimento_empresa(empresa):
         return render_template('aguardando_ativacao.html', empresa=empresa)
@@ -723,25 +788,36 @@ def login():
                 erro = "O período de teste ou plano mensal desta loja expirou. Entre em contato com o suporte."
             else:
                 session['tecnico_logado'] = True
-                session['empresa_id'] = tecnico.empresa_id
+                session['empresa_id'] = empresa_tec.id
+                session['loja_slug'] = empresa_tec.slug
                 return redirect(url_for('admin'))
         else:
             erro = "Senha incorreta! Tente novamente."
 
     info_assinatura = obter_status_assinatura(empresa) if empresa else None
-    return render_template('login.html', erro=erro, empresa=empresa, assinatura=info_assinatura)
+    return render_template(
+        'login.html',
+        erro=erro,
+        empresa=empresa,
+        loja_slug=(empresa.slug if empresa else None),
+        assinatura=info_assinatura
+    )
 
 
 @app.route('/logout')
 def logout():
+    loja_slug = session.get('loja_slug')
     session.pop('tecnico_logado', None)
+    if loja_slug:
+        return redirect(url_for('login', loja=loja_slug))
     return redirect(url_for('login'))
 
 
 @app.route('/admin')
 def admin():
     if not session.get('tecnico_logado'):
-        return redirect(url_for('login'))
+        loja_slug = session.get('loja_slug')
+        return redirect(url_for('login', loja=loja_slug) if loja_slug else url_for('login'))
 
     empresa_id = session.get('empresa_id', 1)
     empresa = Empresa.query.get(empresa_id)

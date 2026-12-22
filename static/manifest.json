@@ -2,7 +2,7 @@
   "name": "Bancada Pró",
   "short_name": "Bancada Pró",
   "description": "Painel técnico, ordens de serviço e caixa",
-  "start_url": "/admin",
+  "start_url": "/login",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",

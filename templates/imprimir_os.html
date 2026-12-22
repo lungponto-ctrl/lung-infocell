@@ -43,7 +43,8 @@
         <h3>Dados do Aparelho</h3>
         <p><strong>Aparelho:</strong> {{ os.aparelho }}</p>
         <p><strong>Defeito Relatado:</strong> {{ os.defeito }}</p>
-        <p><strong>Avarias Físicas:</strong> {{ os.avarias or 'Nenhuma' }}</p>
+        {% set avarias_texto = os.avarias|join(', ') if os.avarias is sequence and os.avarias is not string else os.avarias %}
+        <p><strong>Avarias Físicas:</strong> {{ avarias_texto or 'Nenhuma' }}</p>
     </div>
 
     <div class="section">
@@ -52,7 +53,9 @@
         <p><strong>Última Atualização:</strong> {{ os.data_atualizacao or 'N/A' }}</p>
         <p><strong>Relatório Técnico:</strong> {{ os.relatorio or 'Em avaliação' }}</p>
         <p><strong>Status Atual:</strong> {{ os.status }}</p>
-        <p><strong>Valor do Serviço:</strong> {{ os.valor }}</p>
+        {% set valor_str = (os.valor or 'A definir')|string|trim %}
+        {% set valor_exibido = ('R$ ' ~ valor_str) if valor_str and ('definir' not in valor_str|lower) and (not valor_str.startswith('R$')) else valor_str %}
+        <p><strong>Valor do Serviço:</strong> {{ valor_exibido }}</p>
         <p><strong>Garantia:</strong> {{ os.garantia }}</p>
     </div>
 

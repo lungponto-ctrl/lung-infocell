@@ -71,6 +71,17 @@ def parse_data_mov(data_str):
     return None
 
 
+def parse_data_br(data_str):
+    if not data_str:
+        return None
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(str(data_str).strip(), fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def validar_senha_forte(senha):
     if not senha or len(senha) < 8:
         return False, "A senha deve ter pelo menos 8 caracteres."
@@ -306,19 +317,81 @@ with app.app_context():
         print(f"Aviso na inicialização do banco: {e}")
 
 
+def obter_status_assinatura(empresa, persistir=False):
+    """Calcula o estado real da assinatura sem confundir plano ativo longo com teste."""
+    if not empresa:
+        return {
+            "ativo_valido": False,
+            "em_teste": False,
+            "vencido": True,
+            "dias_restantes": 0,
+            "status_label": "Inativa",
+            "tipo_plano": "Inativo",
+        }
+
+    hoje_data = agora_br().date()
+    venc_dt = parse_data_br(empresa.data_vencimento)
+    criacao_dt = parse_data_br(empresa.data_criacao)
+
+    vencido = False
+    dias_restantes = None
+    if venc_dt is not None:
+        venc_data = venc_dt.date()
+        dias_restantes = (venc_data - hoje_data).days
+        vencido = hoje_data > venc_data
+
+    if vencido and empresa.ativo:
+        empresa.ativo = False
+        if persistir:
+            try:
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+
+    ativo_valido = bool(empresa.ativo) and not vencido
+
+    # Considera período de teste apenas quando criado recentemente (até 7 dias)
+    # e com vencimento curto (até 7 dias a partir da criação), nunca datas futuras longas.
+    em_teste = False
+    if ativo_valido and criacao_dt is not None and venc_dt is not None:
+        duracao_inicial = (venc_dt.date() - criacao_dt.date()).days
+        idade_conta = (hoje_data - criacao_dt.date()).days
+        if 0 <= duracao_inicial <= 7 and idade_conta <= 7 and (dias_restantes is not None and dias_restantes <= 7):
+            em_teste = True
+
+    if not ativo_valido:
+        status_label = "Vencida / Inativa" if vencido else "Suspensa"
+        tipo_plano = "Inativo"
+    elif em_teste:
+        status_label = "Teste Grátis"
+        tipo_plano = "Teste (7 dias)"
+    else:
+        status_label = "Plano Ativo"
+        tipo_plano = "Mensal / Ativo"
+
+    return {
+        "ativo_valido": ativo_valido,
+        "em_teste": em_teste,
+        "vencido": vencido,
+        "dias_restantes": dias_restantes,
+        "status_label": status_label,
+        "tipo_plano": tipo_plano,
+    }
+
+
 def verificar_vencimento_empresa(empresa):
-    if not empresa or not empresa.data_vencimento:
-        return True
-    try:
-        vencimento = datetime.strptime(empresa.data_vencimento, "%d/%m/%Y")
-        hoje = agora_br().replace(tzinfo=None)
-        if hoje > vencimento:
-            empresa.ativo = False
-            db.session.commit()
-            return False
-    except Exception:
-        pass
-    return empresa.ativo
+    info = obter_status_assinatura(empresa, persistir=True)
+    return info["ativo_valido"]
+
+
+def calcular_novo_vencimento_30_dias(empresa):
+    hoje_data = agora_br().date()
+    venc_dt = parse_data_br(empresa.data_vencimento) if empresa else None
+    if venc_dt is not None and venc_dt.date() >= hoje_data:
+        base_data = venc_dt.date()
+    else:
+        base_data = hoje_data
+    return (base_data + timedelta(days=30)).strftime("%d/%m/%Y")
 
 
 def get_empresa_atual():
@@ -366,7 +439,6 @@ def calcular_resumo_caixa(empresa_id):
     saidas = 0.0
     agora = agora_br().replace(tzinfo=None)
 
-    # Série semanal: últimos 7 dias (incluindo hoje)
     dias_labels = []
     dias_entradas = {}
     dias_saidas = {}
@@ -376,7 +448,6 @@ def calcular_resumo_caixa(empresa_id):
         dias_entradas[dia] = 0.0
         dias_saidas[dia] = 0.0
 
-    # Série mensal: últimos 6 meses (incluindo mês atual)
     meses_chaves = []
     meses_entradas = {}
     meses_saidas = {}
@@ -428,7 +499,7 @@ def calcular_resumo_caixa(empresa_id):
             "editavel": m.origem != "os_entregue"
         })
 
-    saldo = entradas -saidas
+    saldo = entradas - saidas
     graficos = {
         "semanal": {
             "labels": dias_labels,
@@ -531,8 +602,9 @@ def home_loja(slug):
     if not verificar_vencimento_empresa(empresa):
         return render_template('aguardando_ativacao.html', empresa=empresa)
 
+    info_assinatura = obter_status_assinatura(empresa)
     session['empresa_id'] = empresa.id
-    return render_template('index.html', empresa=empresa)
+    return render_template('index.html', empresa=empresa, assinatura=info_assinatura)
 
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -553,7 +625,7 @@ def login():
 
         if tecnico:
             empresa_tec = Empresa.query.get(tecnico.empresa_id)
-            if not verificar_vencimento_empresa(empresa_tec):
+            if not empresa_tec or not verificar_vencimento_empresa(empresa_tec):
                 erro = "O período de teste ou plano mensal desta loja expirou. Entre em contato com o suporte."
             else:
                 session['tecnico_logado'] = True
@@ -562,7 +634,8 @@ def login():
         else:
             erro = "Senha incorreta! Tente novamente."
 
-    return render_template('login.html', erro=erro, empresa=empresa)
+    info_assinatura = obter_status_assinatura(empresa) if empresa else None
+    return render_template('login.html', erro=erro, empresa=empresa, assinatura=info_assinatura)
 
 
 @app.route('/logout')
@@ -582,6 +655,7 @@ def admin():
     if not verificar_vencimento_empresa(empresa):
         return render_template('aguardando_ativacao.html', empresa=empresa)
 
+    info_assinatura = obter_status_assinatura(empresa)
     ordens_bd = OrdemServico.query.filter_by(empresa_id=empresa_id).order_by(OrdemServico.id.desc()).all()
 
     faturamento_total = 0.0
@@ -639,6 +713,7 @@ def admin():
         'admin.html',
         ordens=ordens_dict,
         empresa=empresa,
+        assinatura=info_assinatura,
         metricas=metricas,
         movimentacoes_caixa=movs_caixa,
         resumo_caixa=resumo_caixa,
@@ -1189,11 +1264,12 @@ def super_painel():
     if not session.get('super_logado'):
         return redirect(url_for('super_admin'))
 
-    empresas_bd = Empresa.query.all()
+    empresas_bd = Empresa.query.order_by(Empresa.id.asc()).all()
     lista_empresas = []
 
     for emp in empresas_bd:
         total_os = OrdemServico.query.filter_by(empresa_id=emp.id).count()
+        info = obter_status_assinatura(emp, persistir=True)
         lista_empresas.append({
             "id": emp.id,
             "nome": emp.nome,
@@ -1203,6 +1279,12 @@ def super_painel():
             "cor_primaria": emp.cor_primaria,
             "servicos": emp.servicos,
             "ativo": emp.ativo,
+            "ativo_valido": info["ativo_valido"],
+            "em_teste": info["em_teste"],
+            "vencido": info["vencido"],
+            "dias_restantes": info["dias_restantes"],
+            "status_label": info["status_label"],
+            "tipo_plano": info["tipo_plano"],
             "data_criacao": emp.data_criacao or "Não registrada",
             "data_vencimento": emp.data_vencimento or "Não definida",
             "total_os": total_os
@@ -1231,7 +1313,7 @@ def super_criar_loja():
 
     hoje = agora_br()
     data_criacao_str = hoje.strftime("%d/%m/%Y")
-    data_venc_str = dados.get('data_vencimento') or (hoje + timedelta(days=7)).strftime("%d/%m/%Y")
+    data_venc_str = dados.get('data_vencimento') or (hoje + timedelta(days=30)).strftime("%d/%m/%Y")
 
     nova = Empresa(
         nome=dados.get('nome'),
@@ -1281,10 +1363,44 @@ def super_editar_loja():
     empresa.servicos = ",".join(servicos_lista) if isinstance(servicos_lista, list) else str(servicos_lista)
 
     if dados.get('data_vencimento'):
-        empresa.data_vencimento = dados.get('data_vencimento')
+        venc_dt = parse_data_br(dados.get('data_vencimento'))
+        if not venc_dt:
+            return jsonify({"sucesso": False, "mensagem": "Data de vencimento inválida. Use DD/MM/AAAA."}), 400
+        empresa.data_vencimento = venc_dt.strftime("%d/%m/%Y")
+        if venc_dt.date() >= agora_br().date():
+            empresa.ativo = True
 
     db.session.commit()
     return jsonify({"sucesso": True, "mensagem": "Loja atualizada com sucesso!"})
+
+
+@app.route('/super/renovar-loja', methods=['POST'])
+def super_renovar_loja():
+    """Ativa a loja e renova/soma +30 dias de ciclo mensal."""
+    if not session.get('super_logado'):
+        return jsonify({"sucesso": False, "mensagem": "Não autorizado"}), 403
+
+    dados = request.get_json() or {}
+    loja_id = dados.get('id')
+    if not loja_id:
+        return jsonify({"sucesso": False, "mensagem": "ID não fornecido."}), 400
+
+    empresa = Empresa.query.get(int(loja_id))
+    if not empresa:
+        return jsonify({"sucesso": False, "mensagem": "Loja não encontrada."}), 404
+
+    novo_venc = calcular_novo_vencimento_30_dias(empresa)
+    empresa.data_vencimento = novo_venc
+    empresa.ativo = True
+    if not empresa.data_criacao:
+        empresa.data_criacao = agora_br().strftime("%d/%m/%Y")
+    db.session.commit()
+
+    return jsonify({
+        "sucesso": True,
+        "mensagem": f"Loja '{empresa.nome}' ativada/renovada por +30 dias! Novo vencimento: {novo_venc}",
+        "data_vencimento": novo_venc
+    })
 
 
 @app.route('/super/ativar-loja', methods=['POST'])
@@ -1300,9 +1416,16 @@ def super_ativar_loja():
 
     empresa = Empresa.query.get(int(loja_id))
     if empresa:
-        empresa.ativo = not empresa.ativo
+        if not empresa.ativo:
+            empresa.ativo = True
+            venc_dt = parse_data_br(empresa.data_vencimento)
+            if venc_dt is None or venc_dt.date() < agora_br().date():
+                empresa.data_vencimento = calcular_novo_vencimento_30_dias(empresa)
+            status_txt = f"ativada (vencimento: {empresa.data_vencimento})"
+        else:
+            empresa.ativo = False
+            status_txt = "suspensa"
         db.session.commit()
-        status_txt = "ativada" if empresa.ativo else "suspensa"
         return jsonify({"sucesso": True, "mensagem": f"Loja '{empresa.nome}' foi {status_txt}!"})
 
     return jsonify({"sucesso": False, "mensagem": "Loja não encontrada."}), 404

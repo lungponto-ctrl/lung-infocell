@@ -22,11 +22,17 @@
         .btn-cancelar { background: #555; color: #fff; border: none; padding: 8px 12px; border-radius: 4px; font-weight: bold; cursor: pointer; width: 100%; margin-top: 5px; display: none; }
         .btn-cancelar:hover { background: #444; }
         .loja-item { background: #2a2a2a; padding: 15px; border-radius: 6px; margin-bottom: 15px; border-left: 4px solid #ff3b30; }
-        .loja-item h4 { margin: 0 0 8px 0; color: #fff; }
+        .loja-item h4 { margin: 0 0 8px 0; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
         .loja-item p { margin: 4px 0; font-size: 13px; color: #bbb; }
+        .badge-status { font-size: 12px; padding: 3px 8px; border-radius: 4px; font-weight: bold; color: #fff; }
+        .badge-ativo { background: #28a745; }
+        .badge-teste { background: #007aff; }
+        .badge-inativa { background: #d9534f; }
         .acoes-loja { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
         .btn-link { display: inline-block; background: #007aff; color: #fff; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-size: 12px; font-weight: bold; }
         .btn-link:hover { background: #005bb5; }
+        .btn-renovar { background: #198754; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; }
+        .btn-renovar:hover { background: #157347; }
         .btn-editar { background: #f0ad4e; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; }
         .btn-editar:hover { background: #ec971f; }
         .btn-excluir { background: #d9534f; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; }
@@ -105,19 +111,26 @@
             <div id="listaLojas">
                 {% for loja in empresas %}
                 <div class="loja-item" style="border-left-color: {{ loja.cor_primaria or '#ff3b30' }};">
-                    <h4>{{ loja.nome }} <span style="float: right; font-size: 12px; background: {{ '#28a745' if loja.ativo else '#d9534f' }}; padding: 2px 6px; border-radius: 3px;">{{ 'Ativa' if loja.ativo else 'Pendente / Inativa' }}</span></h4>
+                    <h4>
+                        <span>{{ loja.nome }}</span>
+                        <span class="badge-status {% if not loja.ativo_valido %}badge-inativa{% elif loja.em_teste %}badge-teste{% else %}badge-ativo{% endif %}">
+                            {{ loja.status_label }}
+                        </span>
+                    </h4>
                     <p>🔗 <strong>Identificador:</strong> {{ loja.slug }}</p>
+                    <p>📦 <strong>Ciclo:</strong> {{ loja.tipo_plano }}</p>
                     <p>🎨 <strong>Cor da Marca:</strong> {{ loja.cor_primaria or '#ff3b30' }} <span class="cor-preview" style="background-color: {{ loja.cor_primaria or '#ff3b30' }};"></span></p>
                     <p>📍 {{ loja.endereco }}</p>
                     <p>📞 WhatsApp: {{ loja.telefone_whatsapp }}</p>
                     <p>📅 <strong>Data de Cadastro:</strong> {{ loja.data_criacao or 'Não registrada' }}</p>
-                    <p>⏳ <strong>Vencimento do Plano:</strong> <span style="color: #ffcc00; font-weight: bold;">{{ loja.data_vencimento or 'Não definida' }}</span></p>
+                    <p>⏳ <strong>Vencimento do Plano:</strong> <span style="color: #ffcc00; font-weight: bold;">{{ loja.data_vencimento or 'Não definida' }}</span>{% if loja.dias_restantes is not none %} ({{ loja.dias_restantes }} dias){% endif %}</p>
                     <p>📋 <strong>OS Cadastradas:</strong> <span style="color: #4cd964; font-weight: bold;">{{ loja.total_os }} OS</span></p>
                     <div class="acoes-loja">
                         <a href="{{ url_for('home_loja', slug=loja.slug) }}" target="_blank" class="btn-link">Abrir Loja ↗</a>
+                        <button class="btn-renovar" onclick="renovarLoja30Dias('{{ loja.id }}', '{{ loja.nome }}')">Ativar / +30 Dias</button>
                         <button class="btn-editar" onclick="prepararEdicao('{{ loja.id }}', '{{ loja.nome }}', '{{ loja.slug }}', '{{ loja.telefone_whatsapp }}', '{{ loja.endereco }}', '{{ loja.cor_primaria or '#ff3b30' }}', '{{ loja.servicos or '' }}', '{{ loja.data_vencimento or '' }}')">Editar</button>
 
-                        <!-- Botão Inteligente (Alterna entre Ativar e Suspender) -->
+                        <!-- Botão Inteligente (Alterna entre Liberar e Suspender) -->
                         <button style="background: {{ '#28a745' if not loja.ativo else '#dc3545' }}; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer;" onclick="ativarLoja('{{ loja.id }}')">
                             {{ 'Liberar / Ativar' if not loja.ativo else 'Suspender' }}
                         </button>
@@ -198,6 +211,23 @@
                 location.reload();
             }
         });
+
+        async function renovarLoja30Dias(id, nome) {
+            if (!confirm(`Confirmar pagamento e ativar/renovar "${nome}" por mais 30 dias?`)) {
+                return;
+            }
+            const resposta = await fetch('/super/renovar-loja', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: id })
+            });
+
+            const resultado = await resposta.json();
+            alert(resultado.mensagem);
+            if (resultado.sucesso) {
+                location.reload();
+            }
+        }
 
         async function ativarLoja(id) {
             const resposta = await fetch('/super/ativar-loja', {

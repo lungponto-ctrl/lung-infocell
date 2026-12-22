@@ -888,7 +888,11 @@ def recibo_os(codigo_os):
         "data_atualizacao": os_item.data_atualizacao or "",
     }
 
-    template_nome = 'recibo.html' if os.path.exists(os.path.join(app.root_path, 'templates', 'recibo.html')) else 'recibo_os.html'
+    template_nome = (
+        'recibo.html'
+        if os.path.exists(os.path.join(app.root_path, 'templates', 'recibo.html'))
+        else 'recibo_os.html'
+    )
     return render_template(template_nome, empresa=empresa, codigo_os=os_item.codigo, os=os_dados)
 
 

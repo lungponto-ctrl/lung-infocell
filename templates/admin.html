@@ -625,7 +625,7 @@
 
                             <div class="os-actions">
                                 <a href="{{ url_for('imprimir_os', codigo_os=codigo) }}" target="_blank" class="btn-action btn-print"><i class="fa-solid fa-print"></i> Imprimir OS</a>
-                                <a href="/recibo-os/{{ codigo|urlencode }}" target="_blank" class="btn-action btn-receipt"><i class="fa-solid fa-receipt"></i> Recibo</a>
+                                <a href="{{ url_for('recibo_os', codigo_os=codigo) }}" target="_blank" class="btn-action btn-receipt"><i class="fa-solid fa-receipt"></i> Recibo</a>
                                 <button type="button" class="btn-action btn-edit" onclick="prepararEdicaoOS('{{ codigo|e }}')"><i class="fa-solid fa-pen-to-square"></i> Editar</button>
                                 <button type="button" class="btn-action btn-delete" onclick="excluirOS('{{ codigo|e }}')"><i class="fa-solid fa-trash"></i> Excluir</button>
                                 <button type="button" class="btn-action btn-whatsapp-os" onclick="enviarWhatsAppPorCodigo('{{ codigo|e }}')"><i class="fa-brands fa-whatsapp"></i> Enviar WhatsApp</button>
@@ -1081,7 +1081,7 @@
             filtrados.forEach(c => {
                 const selectedClass = c.chave === clienteSelecionadoChave ? 'selected' : '';
                 tbody.innerHTML += `
-                    <tr class="cliente-row ${selectedClass}" onclick="selecionarCliente('${escaparHtml(c.chave)}')">
+                    <tr class="cliente-row ${selectedClass}" data-chave="${escaparHtml(c.chave)}" onclick="selecionarCliente('${escaparHtml(c.chave)}')">
                         <td>
                             <strong>${escaparHtml(c.nome)}</strong><br>
                             <span style="color:#888;font-size:11px;">${escaparHtml(c.endereco || 'Sem endereço')}</span>
@@ -1110,12 +1110,8 @@
             clienteSelecionadoChave = chave;
 
             if (atualizarTabela) {
-                document.querySelectorAll('.cliente-row').forEach(row => row.classList.remove('selected'));
-                const rows = document.querySelectorAll('.cliente-row');
-                rows.forEach(row => {
-                    if (row.getAttribute('onclick')?.includes(chave)) {
-                        row.classList.add('selected');
-                    }
+                document.querySelectorAll('.cliente-row').forEach(row => {
+                    row.classList.toggle('selected', row.dataset.chave === chave);
                 });
             }
 
@@ -1142,7 +1138,7 @@
                         <p style="margin:4px 0;font-size:13px;color:#bbb;">⚠️ <strong>Defeito:</strong> ${escaparHtml(os.defeito || '-')}</p>
                         <p style="margin:4px 0;font-size:13px;color:#bbb;">💰 <strong>Valor:</strong> ${escaparHtml(os.valor || 'A definir')} &nbsp;|&nbsp; 🗓️ <strong>Entrada:</strong> ${escaparHtml(os.data_criacao || '-')}</p>
                         <div class="os-actions">
-                            <a href="/imprimir-os/${encodeURIComponent(os.codigo)}" target="_blank" class="btn-action btn-print"><i class="fa-solid fa-print"></i> Imprimir</a>
+                            <a href="/admin/imprimir/${encodeURIComponent(os.codigo)}" target="_blank" class="btn-action btn-print"><i class="fa-solid fa-print"></i> Imprimir</a>
                             <a href="/recibo-os/${encodeURIComponent(os.codigo)}" target="_blank" class="btn-action btn-receipt"><i class="fa-solid fa-receipt"></i> Recibo</a>
                             <button type="button" class="btn-action btn-edit" onclick="trocarAba('tab-os'); prepararEdicaoOS('${escaparHtml(os.codigo)}');"><i class="fa-solid fa-pen-to-square"></i> Editar OS</button>
                             <button type="button" class="btn-action btn-whatsapp-os" onclick="enviarWhatsAppPorCodigo('${escaparHtml(os.codigo)}')"><i class="fa-brands fa-whatsapp"></i> WhatsApp</button>
@@ -1863,11 +1859,9 @@
             if (res.sucesso) this.reset();
         });
 
-        // Prepara dados de clientes e gráficos iniciais
         construirClientesDeOrdens();
         renderGraficos(graficosIniciais);
 
-        // Restaura aba salva se houver
         try {
             const abaSalva = localStorage.getItem('painel_aba_ativa');
             if (abaSalva && abaSalva !== 'tab-os') {

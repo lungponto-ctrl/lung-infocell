@@ -8,7 +8,7 @@
         :root {
             --cor-primaria: {{ empresa.cor_primaria if empresa and empresa.cor_primaria else '#ff3b30' }};
         }
-        * { box-sizing: border-box; }
+        *, *::before, *::after { box-sizing: border-box; }
         body {
             font-family: 'Segoe UI', Arial, sans-serif;
             background: #f2f3f5;
@@ -63,7 +63,7 @@
         .empresa-meta {
             font-size: 13px;
             color: #4b5563;
-            line-height: 1.45;
+            line-height: 1.5;
         }
         .valor-box {
             text-align: right;
@@ -105,7 +105,7 @@
             padding: 14px 16px;
             margin-bottom: 16px;
             font-size: 14px;
-            line-height: 1.5;
+            line-height: 1.55;
         }
         .bloco strong {
             display: block;
@@ -159,19 +159,28 @@
         <button type="button" class="btn btn-sec" onclick="window.close()">Fechar</button>
     </div>
 
+    {% set valor_txt = (os.valor or 'A definir')|string|trim %}
+    {% if valor_txt and not valor_txt.lower().startswith('r$') and valor_txt.replace(',', '.').replace('.', '').isdigit() %}
+        {% set valor_exibido = 'R$ ' ~ valor_txt %}
+    {% else %}
+        {% set valor_exibido = valor_txt or 'A definir' %}
+    {% endif %}
+
     <div class="recibo">
         <div class="topo">
             <div>
                 <h1>RECIBO DE SERVIÇO</h1>
                 <div class="empresa-meta">
-                    <strong>{{ empresa.nome }}</strong><br>
+                    <strong>{{ empresa.nome }}</strong>
+                    {% if empresa.telefone_whatsapp %} · WhatsApp: {{ empresa.telefone_whatsapp }}{% endif %}<br>
+                    {% if empresa.endereco %}{{ empresa.endereco }}<br>{% endif %}
                     OS: <strong>{{ codigo_os }}</strong>
                     {% if os.data_atualizacao %} · Atualizado em: {{ os.data_atualizacao }}{% elif os.data_criacao %} · Emitido em: {{ os.data_criacao }}{% endif %}
                 </div>
             </div>
             <div class="valor-box">
                 <small>Valor</small>
-                <strong>{{ os.valor or 'A definir' }}</strong>
+                <strong>{{ valor_exibido }}</strong>
             </div>
         </div>
 
@@ -204,8 +213,13 @@
         </div>
 
         <div class="bloco">
-            <strong>Defeito Relatado / Serviço Executado</strong>
-            {{ os.relatorio or os.defeito or 'Sem descrição registrada.' }}
+            <strong>Defeito Relatado</strong>
+            {{ os.defeito or 'Sem descrição registrada.' }}
+        </div>
+
+        <div class="bloco">
+            <strong>Relatório Técnico / Serviço Executado</strong>
+            {{ os.relatorio or 'Sem relatório técnico registrado.' }}
         </div>
 
         {% if os.termos %}

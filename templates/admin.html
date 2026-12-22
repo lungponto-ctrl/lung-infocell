@@ -9,11 +9,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Bancada Pró">
     <title>Painel do Técnico - {{ empresa.nome }}</title>
-    {% if empresa and empresa.slug %}
-    <link rel="manifest" href="{{ url_for('manifest_loja', slug=empresa.slug) }}">
-    {% else %}
-    <link rel="manifest" href="/static/manifest.json">
-    {% endif %}
+    <link rel="manifest" href="{% if empresa and empresa.slug %}/loja/{{ empresa.slug }}/manifest.json{% else %}/static/manifest.json{% endif %}">
     <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -131,62 +127,51 @@
             font-size: 22px;
             color: #fff;
         }
-        .custos-mensais-box {
+        .costs-box {
             background: #1e1e1e;
             border: 1px solid #333;
             border-left: 4px solid #ffb300;
             border-radius: 8px;
-            padding: 16px 20px;
+            padding: 18px 20px;
             margin-bottom: 24px;
         }
-        .custos-mensais-header {
+        .costs-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
-            gap: 12px;
+            gap: 10px;
             margin-bottom: 14px;
         }
-        .custos-mensais-header h4 {
+        .costs-header h3 {
             margin: 0;
             color: #fff;
-            font-size: 15px;
-            display: inline-flex;
+            font-size: 16px;
+        }
+        .costs-controls {
+            display: flex;
             align-items: center;
             gap: 8px;
         }
-        .custos-mensais-grid {
+        .costs-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
             gap: 12px;
         }
-        .custo-item {
+        .cost-card {
             background: #252525;
             border: 1px solid #363636;
             border-radius: 6px;
             padding: 12px 14px;
         }
-        .custo-item span {
+        .cost-card span {
             display: block;
             font-size: 11px;
-            color: #999;
+            color: #aaa;
             margin-bottom: 4px;
         }
-        .custo-item strong {
-            font-size: 16px;
-            color: #fff;
-        }
-        .resumo-os-interno {
-            background: #252525;
-            border: 1px solid #3a3a3a;
-            border-radius: 6px;
-            padding: 10px 12px;
-            margin-bottom: 15px;
-            display: flex;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 10px;
-            font-size: 12px;
+        .cost-card strong {
+            font-size: 18px;
         }
         .filter-bar {
             background: #1e1e1e;
@@ -264,6 +249,22 @@
             color: #888;
             margin-top: 4px;
             display: block;
+        }
+        .internal-cost-box {
+            background: #242118;
+            border: 1px solid #6b5416;
+            border-radius: 6px;
+            padding: 12px 14px;
+            margin-bottom: 15px;
+        }
+        .internal-cost-summary {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 8px;
+            font-size: 12px;
+            color: #ddd;
         }
         .checklist-grid {
             display: grid;
@@ -540,31 +541,31 @@
                 </div>
             </div>
 
-            <!-- JANELINHA DE CUSTOS MENSAIS (INTERNO - NÃO SAI NA OS DO CLIENTE) -->
-            <div class="custos-mensais-box">
-                <div class="custos-mensais-header">
-                    <h4><i class="fa-solid fa-file-invoice-dollar" style="color:#ffb300;"></i> Custos Mensais (Uso Interno da Loja)</h4>
-                    <div style="display:flex;align-items:center;gap:8px;">
+            <!-- CUSTOS MENSAIS (USO INTERNO) -->
+            <div class="costs-box">
+                <div class="costs-header">
+                    <h3><i class="fa-solid fa-calculator" style="color:#ffb300;"></i> Custos Mensais (Uso Interno da Loja)</h3>
+                    <div class="costs-controls">
                         <input type="month" id="mesCustosOS" onchange="atualizarCustosMensaisOS()" style="background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:5px;padding:6px 10px;font-size:12px;">
-                        <button type="button" class="btn-secondary" style="padding:6px 10px;font-size:12px;" onclick="limparMesCustosOS()">Mês Atual</button>
+                        <button type="button" class="btn-secondary" onclick="definirMesAtualCustos()">Mês Atual</button>
                     </div>
                 </div>
-                <div class="custos-mensais-grid">
-                    <div class="custo-item">
+                <div class="costs-grid">
+                    <div class="cost-card">
                         <span>Receita OS no Mês</span>
-                        <strong id="custoMesReceitaOs" style="color:#4caf50;">R$ 0,00</strong>
+                        <strong id="receitaMesOS" style="color:#4caf50;">R$ 0,00</strong>
                     </div>
-                    <div class="custo-item">
+                    <div class="cost-card">
                         <span>Peças (OS no Mês)</span>
                         <strong id="custoMesPecas" style="color:#ffb300;">R$ 0,00</strong>
                     </div>
-                    <div class="custo-item">
+                    <div class="cost-card">
                         <span>Despesas / Saídas (Caixa)</span>
-                        <strong id="custoMesDespesasCaixa" style="color:#ef5350;">R$ 0,00</strong>
+                        <strong id="despesasMesCaixa" style="color:#ef5350;">R$ 0,00</strong>
                     </div>
-                    <div class="custo-item">
+                    <div class="cost-card">
                         <span>Líquido Estimado (OS - Peças)</span>
-                        <strong id="custoMesLiquidoOs" style="color:#90caf9;">R$ 0,00</strong>
+                        <strong id="liquidoMesOS" style="color:#64b5f6;">R$ 0,00</strong>
                     </div>
                 </div>
             </div>
@@ -631,32 +632,33 @@
 
                         <div class="form-row-2">
                             <div class="form-group">
-                                <label>Valor Total do Serviço / Orçamento (R$)</label>
-                                <input type="text" id="valor_servico" placeholder="ex: 150,00 ou A definir" value="A definir" oninput="atualizarPreviewLucroOS()">
-                                <span class="dica-campo">💡 Valor cobrado do cliente (ex: 120,00).</span>
+                                <label>Valor do Serviço / Orçamento (R$)</label>
+                                <input type="text" id="valor_servico" placeholder="ex: 150,00 ou A definir" value="A definir" oninput="atualizarPreviewCustoOS()">
+                                <span class="dica-campo">💡 Use vírgula para os centavos (ex: 120,00).</span>
                             </div>
                             <div class="form-group">
-                                <label>Custo da Peça (R$) — Interno</label>
-                                <input type="text" id="custo_peca" placeholder="ex: 45,00" value="0,00" oninput="atualizarPreviewLucroOS()">
-                                <span class="dica-campo">🔒 Não sai na OS, recibo ou WhatsApp do cliente.</span>
+                                <label>Forma de Pagamento (Opcional)</label>
+                                <select id="forma_pagamento_os">
+                                    <option value="">Não informado</option>
+                                    <option value="Pix">Pix</option>
+                                    <option value="Dinheiro">Dinheiro</option>
+                                    <option value="Cartão Débito">Cartão Débito</option>
+                                    <option value="Cartão Crédito">Cartão Crédito</option>
+                                </select>
                             </div>
                         </div>
 
-                        <div class="resumo-os-interno">
-                            <span>Serviço: <strong id="previewValorServico">A definir</strong></span>
-                            <span>Peça (-): <strong id="previewCustoPeca" style="color:#ffb300;">R$ 0,00</strong></span>
-                            <span>Líquido OS: <strong id="previewLucroOS" style="color:#4caf50;">R$ 0,00</strong></span>
-                        </div>
-
-                        <div class="form-group">
-                            <label>Forma de Pagamento (Opcional)</label>
-                            <select id="forma_pagamento_os">
-                                <option value="">Não informado</option>
-                                <option value="Pix">Pix</option>
-                                <option value="Dinheiro">Dinheiro</option>
-                                <option value="Cartão Débito">Cartão Débito</option>
-                                <option value="Cartão Crédito">Cartão Crédito</option>
-                            </select>
+                        <div class="internal-cost-box">
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label for="custo_peca" style="color:#ffd54f;">
+                                    <i class="fa-solid fa-lock"></i> Custo da Peça (R$) — Interno (Não sai para o cliente)
+                                </label>
+                                <input type="text" id="custo_peca" value="0,00" placeholder="ex: 45,00" oninput="atualizarPreviewCustoOS()">
+                            </div>
+                            <div class="internal-cost-summary">
+                                <span>Peça (-): <strong id="previewCustoPeca" style="color:#ffb300;">R$ 0,00</strong></span>
+                                <span>Lucro Estimado: <strong id="previewLucroOS" style="color:#4caf50;">R$ 0,00</strong></span>
+                            </div>
                         </div>
 
                         <div class="form-group">
@@ -1068,11 +1070,12 @@
     <script>
         const ordensDados = {{ ordens|tojson }};
         const graficosIniciais = {{ graficos_caixa|tojson }};
+        const caixaInicial = {{ movimentacoes_caixa|tojson }};
         let chartSemanal = null;
         let chartMensal = null;
         let cacheProdutos = [];
         let cacheFornecedores = [];
-        let cacheCaixa = [];
+        let cacheCaixa = Array.isArray(caixaInicial) ? caixaInicial : [];
         let clientesMap = new Map();
         let clienteSelecionadoChave = null;
 
@@ -1104,47 +1107,49 @@
             if (!texto || texto.includes('definir')) return 0;
             const limpo = texto.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:,|$))/g, '').replace(',', '.');
             const num = parseFloat(limpo);
-            return Number.isFinite(num) ? num : 0;
+            return Number.isFinite(num) && num >= 0 ? num : 0;
         }
 
-        function atualizarPreviewLucroOS() {
-            const rawValor = document.getElementById('valor_servico').value;
-            const valorNum = parseValorMoeda(rawValor);
-            const custoPecaNum = parseValorMoeda(document.getElementById('custo_peca').value);
-            const liquido = valorNum - custoPecaNum;
+        function atualizarPreviewCustoOS() {
+            const valorServico = parseValorMoeda(document.getElementById('valor_servico').value);
+            const custoPeca = parseValorMoeda(document.getElementById('custo_peca').value);
+            const lucro = valorServico - custoPeca;
 
-            const temValor = String(rawValor || '').trim().toLowerCase() && !String(rawValor).toLowerCase().includes('definir');
-            document.getElementById('previewValorServico').innerText = temValor ? formatarMoeda(valorNum) : 'A definir';
-            document.getElementById('previewCustoPeca').innerText = formatarMoeda(custoPecaNum);
-            const elLiquido = document.getElementById('previewLucroOS');
-            elLiquido.innerText = formatarMoeda(liquido);
-            elLiquido.style.color = liquido < 0 ? '#ef5350' : '#4caf50';
+            document.getElementById('previewCustoPeca').innerText = formatarMoeda(custoPeca);
+            const elLucro = document.getElementById('previewLucroOS');
+            elLucro.innerText = formatarMoeda(lucro);
+            elLucro.style.color = lucro < 0 ? '#ef5350' : '#4caf50';
         }
 
-        function obterMesAtualIso() {
-            const now = new Date();
-            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        }
-
-        function limparMesCustosOS() {
-            document.getElementById('mesCustosOS').value = obterMesAtualIso();
+        function definirMesAtualCustos() {
+            const agora = new Date();
+            const mesStr = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+            document.getElementById('mesCustosOS').value = mesStr;
             atualizarCustosMensaisOS();
         }
 
         function atualizarCustosMensaisOS() {
-            const inputMes = document.getElementById('mesCustosOS');
-            if (!inputMes.value) {
-                inputMes.value = obterMesAtualIso();
+            const mesInput = document.getElementById('mesCustosOS');
+            let mesSelecionado = mesInput ? mesInput.value : '';
+            if (!mesSelecionado) {
+                const agora = new Date();
+                mesSelecionado = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+                if (mesInput) mesInput.value = mesSelecionado;
             }
-            const mesAlvo = inputMes.value;
 
-            let receitaOs = 0;
+            let receitaOS = 0;
             let custoPecas = 0;
 
             Object.values(ordensDados || {}).forEach(os => {
                 const dt = parseDataMovimento(os.data_atualizacao || os.data_criacao);
-                if (!dt || toIsoDate(dt).slice(0, 7) !== mesAlvo) return;
-                receitaOs += parseValorMoeda(os.valor);
+                if (!dt) return;
+                const mesOS = toIsoDate(dt).slice(0, 7);
+                if (mesOS !== mesSelecionado) return;
+
+                const statusLower = String(os.status || '').toLowerCase();
+                if (!statusLower.includes('cancelado')) {
+                    receitaOS += parseValorMoeda(os.valor);
+                }
                 custoPecas += parseValorMoeda(os.custo_peca);
             });
 
@@ -1152,17 +1157,19 @@
             (cacheCaixa || []).forEach(m => {
                 if (m.tipo !== 'saida') return;
                 const dt = parseDataMovimento(m.data_movimento);
-                if (!dt || toIsoDate(dt).slice(0, 7) !== mesAlvo) return;
-                despesasCaixa += Number(m.valor || 0);
+                if (!dt) return;
+                if (toIsoDate(dt).slice(0, 7) === mesSelecionado) {
+                    despesasCaixa += parseValorMoeda(m.valor);
+                }
             });
 
-            const liquidoOs = receitaOs - custoPecas;
-            document.getElementById('custoMesReceitaOs').innerText = formatarMoeda(receitaOs);
+            const liquidoEstimado = receitaOS - custoPecas;
+            document.getElementById('receitaMesOS').innerText = formatarMoeda(receitaOS);
             document.getElementById('custoMesPecas').innerText = formatarMoeda(custoPecas);
-            document.getElementById('custoMesDespesasCaixa').innerText = formatarMoeda(despesasCaixa);
-            const elLiq = document.getElementById('custoMesLiquidoOs');
-            elLiq.innerText = formatarMoeda(liquidoOs);
-            elLiq.style.color = liquidoOs < 0 ? '#ef5350' : '#90caf9';
+            document.getElementById('despesasMesCaixa').innerText = formatarMoeda(despesasCaixa);
+            const elLiquido = document.getElementById('liquidoMesOS');
+            elLiquido.innerText = formatarMoeda(liquidoEstimado);
+            elLiquido.style.color = liquidoEstimado < 0 ? '#ef5350' : '#64b5f6';
         }
 
         function normalizarTelefone(tel) {
@@ -1886,7 +1893,7 @@
             const documentoVal = document.getElementById('documento_cliente').value.trim();
             const aparelhoVal = document.getElementById('aparelho').value;
             const valorVal = document.getElementById('valor_servico').value;
-            const custoPecaVal = document.getElementById('custo_peca').value;
+            const custoPecaNum = parseValorMoeda(document.getElementById('custo_peca').value);
             const formaPagamentoVal = document.getElementById('forma_pagamento_os').value;
             const relatorioVal = document.getElementById('relatorio_tecnico').value;
             const garantiaVal = document.getElementById('tempo_garantia').value;
@@ -1904,7 +1911,7 @@
                 avarias: avariasSelecionadas,
                 relatorio: relatorioVal,
                 valor: valorVal,
-                custo_peca: parseValorMoeda(custoPecaVal),
+                custo_peca: custoPecaNum,
                 forma_pagamento: formaPagamentoVal,
                 garantia: garantiaVal,
                 termos: termosVal,
@@ -1942,7 +1949,6 @@
             document.getElementById('tempo_garantia').value = os.garantia || '90 Dias';
             document.getElementById('termos_garantia').value = os.termos || '';
             document.getElementById('status_os').value = os.status || 'Em Análise Técnica';
-            atualizarPreviewLucroOS();
 
             const avariasLista = Array.isArray(os.avarias)
                 ? os.avarias
@@ -1952,6 +1958,7 @@
                 chk.checked = avariasLista.includes(chk.value);
             });
 
+            atualizarPreviewCustoOS();
             document.getElementById('formTitulo').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> Editando ${escaparHtml(codigo)}`;
             document.getElementById('btnSalvarOS').innerText = 'Guardar Alterações';
             document.getElementById('btnCancelarEdicao').style.display = 'block';
@@ -1962,12 +1969,12 @@
             document.getElementById('edit_codigo_os').value = '';
             document.getElementById('formOS').reset();
             document.getElementById('documento_cliente').value = '';
-            document.getElementById('custo_peca').value = '0,00';
             document.getElementById('forma_pagamento_os').value = '';
+            document.getElementById('custo_peca').value = '0,00';
+            atualizarPreviewCustoOS();
             document.getElementById('formTitulo').innerHTML = '<i class="fa-solid fa-plus-circle"></i> Abrir Nova Ordem de Serviço';
             document.getElementById('btnSalvarOS').innerText = 'Gerar Ordem de Serviço';
             document.getElementById('btnCancelarEdicao').style.display = 'none';
-            atualizarPreviewLucroOS();
         }
 
         async function excluirOS(codigo) {
@@ -2036,9 +2043,8 @@
         });
 
         construirClientesDeOrdens();
-        atualizarPreviewLucroOS();
-        document.getElementById('mesCustosOS').value = obterMesAtualIso();
-        atualizarCustosMensaisOS();
+        definirMesAtualCustos();
+        atualizarPreviewCustoOS();
         renderGraficos(graficosIniciais);
 
         try {

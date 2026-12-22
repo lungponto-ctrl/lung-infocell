@@ -167,6 +167,7 @@ class OrdemServico(db.Model):
     avarias = db.Column(db.Text, nullable=True)
     status = db.Column(db.String(50), nullable=False, default="Em Análise Técnica")
     valor = db.Column(db.String(50), nullable=False, default="A definir")
+    custo_peca = db.Column(db.Float, nullable=False, default=0.0)
     forma_pagamento = db.Column(db.String(40), nullable=True)
     garantia = db.Column(db.String(50), nullable=True, default="90 Dias")
     termos = db.Column(db.Text, nullable=True)
@@ -239,6 +240,7 @@ def inicializar_banco():
             "avarias": "TEXT",
             "status": "VARCHAR(50) DEFAULT 'Em Análise Técnica'",
             "valor": "VARCHAR(50) DEFAULT 'A definir'",
+            "custo_peca": "FLOAT DEFAULT 0",
             "forma_pagamento": "VARCHAR(40)",
             "garantia": "VARCHAR(50) DEFAULT '90 Dias'",
             "termos": "TEXT",
@@ -875,7 +877,6 @@ def admin_loja(slug):
     if not empresa:
         return redirect(url_for('login'))
 
-    # Se já estava logado em outra loja, exige login específico para a loja solicitada
     if session.get('tecnico_logado') and session.get('empresa_id') != empresa.id:
         session.pop('tecnico_logado', None)
 
@@ -934,6 +935,7 @@ def admin():
             "avarias": avarias_lista,
             "status": os_item.status,
             "valor": os_item.valor,
+            "custo_peca": round(float(os_item.custo_peca or 0.0), 2),
             "forma_pagamento": os_item.forma_pagamento or "",
             "garantia": os_item.garantia or "90 Dias",
             "termos": os_item.termos or "",
@@ -1116,6 +1118,9 @@ def criar_os():
     end_cliente = dados.get('endereco', '')
     doc_cliente = (dados.get('documento') or dados.get('cpf_cnpj') or '').strip()[:30]
     forma_pgto = (dados.get('forma_pagamento') or '').strip()[:40]
+    custo_peca_num = parse_valor_moeda(dados.get('custo_peca'))
+    if custo_peca_num is None:
+        custo_peca_num = 0.0
 
     agora_str = agora_br().strftime("%d/%m/%Y %H:%M")
     default_termos = "Nossa loja oferece 90 dias de garantia sobre os serviços realizados e as peças substituídas, conforme a legislação vigente."
@@ -1134,6 +1139,7 @@ def criar_os():
             avarias=avarias_str,
             status=dados.get('status', 'Em Análise Técnica'),
             valor=dados.get('valor', 'A definir'),
+            custo_peca=custo_peca_num,
             forma_pagamento=forma_pgto or None,
             garantia=dados.get('garantia', '90 Dias'),
             termos=dados.get('termos', default_termos),
@@ -1213,6 +1219,9 @@ def editar_os():
     os_item.data_atualizacao = agora_str
     os_item.status = dados.get('status', os_item.status)
     os_item.valor = dados.get('valor', os_item.valor)
+    if 'custo_peca' in dados:
+        custo_peca_num = parse_valor_moeda(dados.get('custo_peca'))
+        os_item.custo_peca = custo_peca_num if custo_peca_num is not None else 0.0
     if 'forma_pagamento' in dados:
         os_item.forma_pagamento = (dados.get('forma_pagamento') or '').strip()[:40] or None
     os_item.garantia = dados.get('garantia', os_item.garantia)

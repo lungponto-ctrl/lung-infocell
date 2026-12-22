@@ -412,9 +412,49 @@ def calcular_novo_vencimento_30_dias(empresa):
     return (base_data + timedelta(days=30)).strftime("%d/%m/%Y")
 
 
+def buscar_empresa_por_slug(slug):
+    if not slug:
+        return None
+    limpo = re.sub(r'[^a-z0-9-]', '', str(slug).strip().lower())
+    if not limpo:
+        return None
+    return Empresa.query.filter(db.func.lower(Empresa.slug) == limpo).first()
+
+
+def resolver_empresa_sessao(slug_explicito=None):
+    if slug_explicito:
+        empresa = buscar_empresa_por_slug(slug_explicito)
+        if empresa:
+            session['empresa_id'] = empresa.id
+            session['loja_slug'] = empresa.slug
+            return empresa
+
+    empresa_id = session.get('empresa_id')
+    if empresa_id:
+        empresa = Empresa.query.get(empresa_id)
+        if empresa:
+            session['loja_slug'] = empresa.slug
+            return empresa
+
+    loja_slug = session.get('loja_slug')
+    if loja_slug:
+        empresa = buscar_empresa_por_slug(loja_slug)
+        if empresa:
+            session['empresa_id'] = empresa.id
+            return empresa
+
+    return Empresa.query.filter_by(id=1).first()
+
+
+def url_login_loja(empresa=None, slug=None):
+    slug_final = slug or (empresa.slug if empresa else session.get('loja_slug'))
+    if slug_final:
+        return url_for('login', loja=slug_final)
+    return url_for('login')
+
+
 def get_empresa_atual():
-    empresa_id = session.get('empresa_id', 1)
-    return Empresa.query.get(empresa_id)
+    return resolver_empresa_sessao()
 
 
 def sincronizar_os_no_caixa(os_item, data_ref_str=None):
@@ -632,7 +672,10 @@ def service_worker_raiz():
 
 @app.route('/loja/<slug>/manifest.json')
 def manifest_loja(slug):
-    empresa = Empresa.query.filter(db.func.lower(Empresa.slug) == slug.lower()).first_or_404()
+    empresa = buscar_empresa_por_slug(slug)
+    if not empresa:
+        return jsonify({"error": "Loja não encontrada"}), 404
+
     nome_loja = (empresa.nome or "Bancada Pró").strip()
     cor_tema = (empresa.cor_primaria or "#ff3b30").strip()
 
@@ -640,7 +683,7 @@ def manifest_loja(slug):
         "name": nome_loja,
         "short_name": nome_loja[:12],
         "description": f"Painel técnico e ordens de serviço - {nome_loja}",
-        "start_url": f"/login?loja={empresa.slug}",
+        "start_url": f"/loja/{empresa.slug}/login",
         "scope": "/",
         "display": "standalone",
         "orientation": "portrait-primary",
@@ -734,6 +777,9 @@ def cadastro_loja():
         db.session.add(novo_tecnico)
         db.session.commit()
 
+        session['empresa_id'] = nova_empresa.id
+        session['loja_slug'] = nova_empresa.slug
+
         return jsonify({
             "sucesso": True,
             "mensagem": "Cadastro realizado com sucesso! Seus 7 dias de teste grátis já foram ativados.",
@@ -743,9 +789,21 @@ def cadastro_loja():
     return render_template('cadastro.html')
 
 
+@app.route('/loja')
+@app.route('/loja/')
+def loja_sem_slug():
+    slug = session.get('loja_slug')
+    if slug:
+        return redirect(url_for('home_loja', slug=slug))
+    return redirect(url_for('home'))
+
+
 @app.route('/loja/<slug>')
 def home_loja(slug):
-    empresa = Empresa.query.filter(db.func.lower(Empresa.slug) == slug.lower()).first_or_404()
+    empresa = buscar_empresa_por_slug(slug)
+    if not empresa:
+        return render_template('aguardando_ativacao.html', empresa=Empresa(nome="Loja não encontrada", slug=slug)), 404
+
     session['empresa_id'] = empresa.id
     session['loja_slug'] = empresa.slug
 
@@ -756,31 +814,29 @@ def home_loja(slug):
     return render_template('index.html', empresa=empresa, assinatura=info_assinatura)
 
 
+@app.route('/loja/<slug>/login', methods=['GET', 'POST'])
+def login_loja(slug):
+    empresa = buscar_empresa_por_slug(slug)
+    if not empresa:
+        return redirect(url_for('login'))
+    session['empresa_id'] = empresa.id
+    session['loja_slug'] = empresa.slug
+    return redirect(url_for('login', loja=empresa.slug))
+
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     erro = None
-    loja_param = (request.args.get('loja') or '').strip().lower()
-
-    if loja_param:
-        empresa_param = Empresa.query.filter(db.func.lower(Empresa.slug) == loja_param).first()
-        if empresa_param:
-            session['empresa_id'] = empresa_param.id
-            session['loja_slug'] = empresa_param.slug
-
-    empresa_id_sessao = session.get('empresa_id')
-    empresa = Empresa.query.get(empresa_id_sessao) if empresa_id_sessao else Empresa.query.filter_by(id=1).first()
-    if empresa and not empresa_id_sessao:
-        empresa_id_sessao = empresa.id
+    loja_param = (request.args.get('loja') or request.form.get('loja') or '').strip().lower()
+    empresa = resolver_empresa_sessao(slug_explicito=loja_param or None)
 
     if empresa and not verificar_vencimento_empresa(empresa):
         return render_template('aguardando_ativacao.html', empresa=empresa)
 
     if request.method == 'POST':
         senha_digitada = request.form.get('senha')
-        tecnico = Tecnico.query.filter_by(empresa_id=empresa_id_sessao, senha=senha_digitada).first()
-
-        if not tecnico:
-            tecnico = Tecnico.query.filter_by(senha=senha_digitada).first()
+        empresa_id_alvo = empresa.id if empresa else session.get('empresa_id', 1)
+        tecnico = Tecnico.query.filter_by(empresa_id=empresa_id_alvo, senha=senha_digitada).first()
 
         if tecnico:
             empresa_tec = Empresa.query.get(tecnico.empresa_id)
@@ -790,9 +846,9 @@ def login():
                 session['tecnico_logado'] = True
                 session['empresa_id'] = empresa_tec.id
                 session['loja_slug'] = empresa_tec.slug
-                return redirect(url_for('admin'))
+                return redirect(url_for('admin_loja', slug=empresa_tec.slug))
         else:
-            erro = "Senha incorreta! Tente novamente."
+            erro = "Senha incorreta para esta loja! Tente novamente."
 
     info_assinatura = obter_status_assinatura(empresa) if empresa else None
     return render_template(
@@ -813,15 +869,28 @@ def logout():
     return redirect(url_for('login'))
 
 
+@app.route('/loja/<slug>/admin')
+def admin_loja(slug):
+    empresa = buscar_empresa_por_slug(slug)
+    if not empresa:
+        return redirect(url_for('login'))
+
+    # Se já estava logado em outra loja, exige login específico para a loja solicitada
+    if session.get('tecnico_logado') and session.get('empresa_id') != empresa.id:
+        session.pop('tecnico_logado', None)
+
+    session['empresa_id'] = empresa.id
+    session['loja_slug'] = empresa.slug
+    return redirect(url_for('admin'))
+
+
 @app.route('/admin')
 def admin():
+    empresa = resolver_empresa_sessao()
     if not session.get('tecnico_logado'):
-        loja_slug = session.get('loja_slug')
-        return redirect(url_for('login', loja=loja_slug) if loja_slug else url_for('login'))
+        return redirect(url_login_loja(empresa=empresa))
 
-    empresa_id = session.get('empresa_id', 1)
-    empresa = Empresa.query.get(empresa_id)
-
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     if not verificar_vencimento_empresa(empresa):
         return render_template('aguardando_ativacao.html', empresa=empresa)
 
@@ -906,7 +975,8 @@ def api_faturamento():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
 
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     mes = request.args.get('mes')
     data_inicio = request.args.get('data_inicio')
     data_fim = request.args.get('data_fim')
@@ -924,11 +994,11 @@ def api_faturamento():
 
 @app.route('/admin/imprimir/<codigo_os>')
 def imprimir_os(codigo_os):
+    empresa = resolver_empresa_sessao()
     if not session.get('tecnico_logado'):
-        return redirect(url_for('login'))
+        return redirect(url_login_loja(empresa=empresa))
 
-    empresa_id = session.get('empresa_id', 1)
-    empresa = Empresa.query.get(empresa_id)
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     os_item = OrdemServico.query.filter_by(empresa_id=empresa_id, codigo=codigo_os).first_or_404()
 
     return render_template('imprimir_os.html', empresa=empresa, os=os_item)
@@ -936,11 +1006,11 @@ def imprimir_os(codigo_os):
 
 @app.route('/recibo-os/<codigo_os>')
 def recibo_os(codigo_os):
+    empresa = resolver_empresa_sessao()
     if not session.get('tecnico_logado'):
-        return redirect(url_for('login'))
+        return redirect(url_login_loja(empresa=empresa))
 
-    empresa_id = session.get('empresa_id', 1)
-    empresa = Empresa.query.get(empresa_id)
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     if not empresa or not verificar_vencimento_empresa(empresa):
         return render_template('aguardando_ativacao.html', empresa=empresa)
 
@@ -976,7 +1046,8 @@ def recibo_os(codigo_os):
 def buscar_cliente():
     if not session.get('tecnico_logado'):
         return jsonify({"encontrado": False}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     telefone = apenas_numeros(dados.get('telefone', ''))
     if len(telefone) < 4:
@@ -1020,7 +1091,8 @@ def criar_os():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Acesso não autorizado."}), 403
 
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
 
     nome_cliente = dados.get('cliente')
@@ -1083,7 +1155,8 @@ def criar_os():
 @app.route('/api/consultar-os', methods=['POST'])
 def consultar_os():
     dados = request.get_json() or {}
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     numero_os = str(dados.get('numero_os') or dados.get('codigo_os') or '').strip().upper()
     digitos_telefone = apenas_numeros(dados.get('digitos_telefone') or dados.get('telefone') or '')
 
@@ -1118,7 +1191,8 @@ def consultar_os():
 def editar_os():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     os_item = OrdemServico.query.filter_by(codigo=dados.get('codigo_os'), empresa_id=empresa_id).first()
     if not os_item:
@@ -1155,7 +1229,8 @@ def editar_os():
 def excluir_os():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     os_item = OrdemServico.query.filter_by(codigo=dados.get('codigo_os'), empresa_id=empresa_id).first()
     if not os_item:
@@ -1173,7 +1248,8 @@ def mudar_senha():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
 
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     senha_atual = dados.get('senha_atual')
     nova_senha = dados.get('nova_senha')
@@ -1186,15 +1262,11 @@ def mudar_senha():
         return jsonify({"sucesso": False, "mensagem": f"Senha inválida: {mensagem_erro}"})
 
     tecnico = Tecnico.query.filter_by(empresa_id=empresa_id, senha=senha_atual).first()
-    if not tecnico:
-        tecnico = Tecnico.query.filter_by(senha=senha_atual).first()
-
     if tecnico:
         tecnico.senha = nova_senha
         db.session.commit()
         return jsonify({"sucesso": True, "mensagem": "Senha alterada com sucesso!"})
-    else:
-        return jsonify({"sucesso": False, "mensagem": "A senha atual está incorreta."})
+    return jsonify({"sucesso": False, "mensagem": "A senha atual está incorreta."})
 
 
 # --- CAIXA DE VENDAS & GRÁFICOS ---
@@ -1203,7 +1275,8 @@ def mudar_senha():
 def api_caixa_listar():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     movs, resumo, graficos = calcular_resumo_caixa(empresa_id)
     return jsonify({
         "sucesso": True,
@@ -1217,7 +1290,8 @@ def api_caixa_listar():
 def api_caixa_registrar():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
 
     tipo = (dados.get('tipo') or 'entrada').strip().lower()
@@ -1284,7 +1358,8 @@ def api_caixa_registrar():
 def api_caixa_editar():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     mov_id = dados.get('id')
     if not mov_id:
@@ -1325,7 +1400,8 @@ def api_caixa_editar():
 def api_caixa_excluir():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     mov_id = dados.get('id')
     if not mov_id:
@@ -1352,7 +1428,8 @@ def api_caixa_excluir():
 def api_fornecedores_listar():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     itens = Fornecedor.query.filter_by(empresa_id=empresa_id).order_by(Fornecedor.nome.asc()).all()
     return jsonify({
         "sucesso": True,
@@ -1373,7 +1450,8 @@ def api_fornecedores_listar():
 def api_fornecedores_salvar():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     nome = (dados.get('nome') or '').strip()
     if not nome:
@@ -1402,7 +1480,8 @@ def api_fornecedores_salvar():
 def api_fornecedores_excluir():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     forn_id = (request.get_json() or {}).get('id')
     forn = Fornecedor.query.filter_by(id=int(forn_id), empresa_id=empresa_id).first() if forn_id else None
     if not forn:
@@ -1419,7 +1498,8 @@ def api_fornecedores_excluir():
 def api_produtos_listar():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     itens = Produto.query.filter_by(empresa_id=empresa_id).order_by(Produto.nome.asc()).all()
     fornecedores_map = {
         f.id: f.nome for f in Fornecedor.query.filter_by(empresa_id=empresa_id).all()
@@ -1445,7 +1525,8 @@ def api_produtos_listar():
 def api_produtos_salvar():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     dados = request.get_json() or {}
     nome = (dados.get('nome') or '').strip()
     if not nome:
@@ -1490,7 +1571,8 @@ def api_produtos_salvar():
 def api_produtos_excluir():
     if not session.get('tecnico_logado'):
         return jsonify({"sucesso": False, "mensagem": "Não autorizado."}), 403
-    empresa_id = session.get('empresa_id', 1)
+    empresa = resolver_empresa_sessao()
+    empresa_id = empresa.id if empresa else session.get('empresa_id', 1)
     prod_id = (request.get_json() or {}).get('id')
     prod = Produto.query.filter_by(id=int(prod_id), empresa_id=empresa_id).first() if prod_id else None
     if not prod:

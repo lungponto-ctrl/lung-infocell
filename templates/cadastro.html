@@ -12,9 +12,45 @@
         .cadastro-container h2 { text-align: center; margin-bottom: 8px; font-size: 26px; }
         .cadastro-container p.sub { text-align: center; color: #aaa; font-size: 14px; margin-bottom: 20px; }
 
-        .preco-box { background: linear-gradient(135deg, #2a2a2a, #1a1a1a); border: 2px solid #ff3b30; padding: 20px; border-radius: 8px; text-align: center; margin-bottom: 25px; }
-        .preco-box .plano-nome { font-size: 15px; color: #aaa; text-transform: uppercase; font-weight: bold; }
-        .preco-box .plano-valor { font-size: 32px; font-weight: bold; color: #ffcc00; margin: 5px 0; }
+        /* Destaque 7 Dias Grátis */
+        .trial-highlight {
+            background: linear-gradient(135deg, #2b1800 0%, #1c1406 100%);
+            border: 2px solid #ffb300;
+            box-shadow: 0 0 24px rgba(255, 179, 0, 0.25);
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 18px;
+            text-align: center;
+        }
+        .trial-pill {
+            display: inline-block;
+            background: #ffb300;
+            color: #121212;
+            font-weight: 800;
+            font-size: 12px;
+            letter-spacing: 0.08em;
+            padding: 4px 14px;
+            border-radius: 999px;
+            margin-bottom: 8px;
+        }
+        .trial-title {
+            display: block;
+            color: #ffd54f;
+            font-size: 26px;
+            line-height: 1.15;
+            font-weight: 900;
+            margin-bottom: 6px;
+        }
+        .trial-sub {
+            margin: 0;
+            color: #f3ead0;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        .preco-box { background: linear-gradient(135deg, #2a2a2a, #1a1a1a); border: 2px solid #ff3b30; padding: 18px; border-radius: 8px; text-align: center; margin-bottom: 20px; }
+        .preco-box .plano-nome { font-size: 14px; color: #aaa; text-transform: uppercase; font-weight: bold; }
+        .preco-box .plano-valor { font-size: 30px; font-weight: bold; color: #ffcc00; margin: 5px 0; }
         .preco-box .plano-detalhes { font-size: 13px; color: #ccc; }
 
         .form-group { margin-bottom: 15px; }
@@ -26,7 +62,7 @@
         .requisitos-senha { background: #252525; border-left: 3px solid #ffcc00; padding: 10px 12px; border-radius: 4px; margin-top: 6px; font-size: 12px; color: #ccc; line-height: 1.5; }
         .requisitos-senha strong { color: #ffcc00; }
 
-        .pagamento-aviso { background: #252525; border: 1px dashed #ff3b30; padding: 15px; border-radius: 6px; margin-bottom: 20px; font-size: 13px; color: #ddd; line-height: 1.5; }
+        .pagamento-aviso { background: #252525; border: 1px dashed #ffb300; padding: 15px; border-radius: 6px; margin-bottom: 20px; font-size: 13px; color: #ddd; line-height: 1.5; }
         .pagamento-aviso strong { color: #ffcc00; }
 
         .btn-cadastrar { background: #ff3b30; color: #fff; border: none; padding: 14px; width: 100%; border-radius: 6px; font-weight: bold; font-size: 16px; cursor: pointer; transition: filter 0.3s; }
@@ -41,14 +77,23 @@
         <h2>🚀 Bancada<span style="color: #ff3b30;">Pro</span></h2>
         <p class="sub">Sistema Completo para Gestão de Assistências Técnicas</p>
 
+        <div class="trial-highlight">
+            <span class="trial-pill">🎁 TESTE GRÁTIS</span>
+            <strong class="trial-title">7 DIAS GRÁTIS PARA TESTAR</strong>
+            <p class="trial-sub">
+                Use o painel completo de OS, Caixa, Clientes e WhatsApp sem pagar nada hoje.
+                <strong>R$ 49,90/mês só depois do período de teste.</strong>
+            </p>
+        </div>
+
         <div class="preco-box">
             <div class="plano-nome">Plano Profissional Lojista</div>
-            <div class="plano-valor">R$ 49,90 <span style="font-size: 15px; color: #aaa;">/ mês</span></div>
+            <div class="plano-valor">R$ 49,90 <span style="font-size: 15px; color: #aaa;">/ mês após o teste</span></div>
             <div class="plano-detalhes">Painel de OS próprio + Link exclusivo para clientes + WhatsApp automatizado</div>
         </div>
 
         <div class="pagamento-aviso">
-            <i class="fa-solid fa-circle-info" style="color: #ff3b30;"></i> <strong>Como funciona a ativação:</strong> Preencha os dados abaixo. O acesso completo será liberado após a confirmação do pagamento da mensalidade pela nossa administração.
+            <i class="fa-solid fa-circle-info" style="color: #ffb300;"></i> <strong>Como funciona a ativação:</strong> Preencha os dados abaixo para liberar seus <strong>7 dias grátis</strong>. A mensalidade de R$ 49,90 só é cobrada se você decidir continuar após o período de teste.
         </div>
 
         <form id="formCadastroLoja">
@@ -99,7 +144,7 @@
                 </div>
             </div>
 
-            <button type="submit" class="btn-cadastrar">Criar Minha Conta (R$ 49,90/mês)</button>
+            <button type="submit" class="btn-cadastrar">Começar Meus 7 Dias Grátis</button>
         </form>
 
         <a href="{{ url_for('login') }}" class="login-link"><i class="fa-solid fa-arrow-left"></i> Já tem conta? Ir para o Login</a>

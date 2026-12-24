@@ -7,8 +7,174 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        body { background-color: #121212; color: #fff; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 30px; }
-        .cadastro-container { background: #1e1e1e; padding: 40px; border-radius: 12px; width: 100%; max-width: 550px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); border-top: 4px solid #ff3b30; }
+        body {
+            background-color: #121212;
+            color: #fff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 30px 16px;
+            overflow-x: hidden;
+        }
+
+        /* Cards reutilizáveis (Desktop e Mobile) */
+        .showcase-card {
+            background: #1a1a1a;
+            border: 1px solid #2e2e2e;
+            border-top: 3px solid #ff3b30;
+            border-radius: 12px;
+            padding: 16px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+        }
+        .showcase-card .badge {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #ff3b30;
+            margin-bottom: 8px;
+        }
+        .showcase-card h4 {
+            font-size: 15px;
+            color: #fff;
+            margin-bottom: 6px;
+        }
+        .showcase-card p {
+            font-size: 12px;
+            color: #aaa;
+            line-height: 1.45;
+            margin-bottom: 12px;
+        }
+        .mock-ui {
+            background: #121212;
+            border: 1px solid #2a2a2a;
+            border-radius: 8px;
+            padding: 10px;
+            font-size: 11px;
+            color: #ccc;
+        }
+        .mock-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid #222;
+        }
+        .mock-row:last-child { border-bottom: none; }
+        .mock-ok { color: #34c759; font-weight: bold; }
+        .mock-warn { color: #ffcc00; font-weight: bold; }
+        .mock-red { color: #ff3b30; font-weight: bold; }
+        .mock-bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            height: 54px;
+            padding-top: 8px;
+        }
+        .mock-bars span {
+            flex: 1;
+            background: linear-gradient(180deg, #ff3b30, #7a1c17);
+            border-radius: 3px 3px 0 0;
+        }
+        .mock-bars span.alt {
+            background: linear-gradient(180deg, #ffcc00, #8a6d00);
+        }
+
+        /* Laterais fixas no Desktop (>= 1280px) */
+        .side-showcase {
+            position: fixed;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 260px;
+            display: none;
+            flex-direction: column;
+            gap: 14px;
+            z-index: 1;
+            opacity: 0.78;
+            transition: opacity 0.25s ease;
+        }
+        .side-showcase:hover { opacity: 1; }
+        .side-showcase.left { left: 28px; }
+        .side-showcase.right { right: 28px; }
+        .side-showcase .showcase-card {
+            display: none;
+            animation: fadeSlide 0.6s ease;
+        }
+        .side-showcase .showcase-card.active { display: block; }
+
+        .showcase-dots {
+            display: flex;
+            justify-content: center;
+            gap: 6px;
+            margin-top: 4px;
+        }
+        .showcase-dots span {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #444;
+            transition: background 0.3s, width 0.3s;
+        }
+        .showcase-dots span.active {
+            width: 18px;
+            border-radius: 999px;
+            background: #ff3b30;
+        }
+
+        @keyframes fadeSlide {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Carrossel horizontal no Celular / Tablet (< 1280px) */
+        .mobile-showcase-wrap {
+            margin-bottom: 18px;
+        }
+        .mobile-showcase-hint {
+            font-size: 11px;
+            color: #999;
+            text-align: center;
+            margin-bottom: 8px;
+        }
+        .mobile-showcase {
+            display: flex;
+            gap: 12px;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 8px;
+            scrollbar-width: thin;
+            scrollbar-color: #ff3b30 #1a1a1a;
+        }
+        .mobile-showcase::-webkit-scrollbar { height: 5px; }
+        .mobile-showcase::-webkit-scrollbar-track { background: #1a1a1a; border-radius: 999px; }
+        .mobile-showcase::-webkit-scrollbar-thumb { background: #ff3b30; border-radius: 999px; }
+        .mobile-showcase .showcase-card {
+            flex: 0 0 84%;
+            scroll-snap-align: center;
+        }
+
+        @media (min-width: 1280px) {
+            .side-showcase { display: flex; }
+            .mobile-showcase-wrap { display: none; }
+        }
+
+        /* Container principal */
+        .cadastro-container {
+            position: relative;
+            z-index: 2;
+            background: #1e1e1e;
+            padding: 36px 28px;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 550px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            border-top: 4px solid #ff3b30;
+        }
+        @media (min-width: 600px) {
+            .cadastro-container { padding: 40px; }
+        }
         .cadastro-container h2 { text-align: center; margin-bottom: 8px; font-size: 26px; }
         .cadastro-container p.sub { text-align: center; color: #aaa; font-size: 14px; margin-bottom: 20px; }
 
@@ -58,7 +224,6 @@
         .form-group input { width: 100%; padding: 12px; background: #2a2a2a; border: 1px solid #444; color: #fff; border-radius: 6px; font-size: 14px; box-sizing: border-box; }
         .form-group input:focus { border-color: #ff3b30; outline: none; }
 
-        /* Caixa de Requisitos de Senha Estilizada */
         .requisitos-senha { background: #252525; border-left: 3px solid #ffcc00; padding: 10px 12px; border-radius: 4px; margin-top: 6px; font-size: 12px; color: #ccc; line-height: 1.5; }
         .requisitos-senha strong { color: #ffcc00; }
 
@@ -73,6 +238,42 @@
 </head>
 <body>
 
+    <!-- Lateral Esquerda (Desktop): OS e Caixa -->
+    <aside class="side-showcase left" id="showcaseLeft">
+        <div class="showcase-card active">
+            <span class="badge"><i class="fa-solid fa-clipboard-list"></i> Ordens de Serviço</span>
+            <h4>Controle da Bancada</h4>
+            <p>Entrada, diagnóstico, garantia e impressão rápida com link para o cliente.</p>
+            <div class="mock-ui">
+                <div class="mock-row"><span>#1042 • iPhone 13</span><span class="mock-ok">Pronto</span></div>
+                <div class="mock-row"><span>#1043 • A54 5G</span><span class="mock-warn">Em reparo</span></div>
+                <div class="mock-row"><span>#1044 • Notebook</span><span class="mock-red">Aguardando</span></div>
+            </div>
+        </div>
+
+        <div class="showcase-card">
+            <span class="badge"><i class="fa-solid fa-chart-line"></i> Caixa &amp; Gráficos</span>
+            <h4>Financeiro da Loja</h4>
+            <p>Acompanhe entradas, saídas e fechamento do mês sem planilhas.</p>
+            <div class="mock-ui">
+                <div class="mock-row"><span>Entradas (mês)</span><span class="mock-ok">R$ 8.420</span></div>
+                <div class="mock-row"><span>Saídas</span><span class="mock-red">R$ 2.190</span></div>
+                <div class="mock-bars">
+                    <span style="height: 35%"></span>
+                    <span class="alt" style="height: 55%"></span>
+                    <span style="height: 45%"></span>
+                    <span class="alt" style="height: 75%"></span>
+                    <span style="height: 92%"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="showcase-dots" id="dotsLeft">
+            <span class="active"></span><span></span>
+        </div>
+    </aside>
+
+    <!-- Formulário Central -->
     <div class="cadastro-container">
         <h2>🚀 Bancada<span style="color: #ff3b30;">Pro</span></h2>
         <p class="sub">Sistema Completo para Gestão de Assistências Técnicas</p>
@@ -84,6 +285,63 @@
                 Use o painel completo de OS, Caixa, Clientes e WhatsApp sem pagar nada hoje.
                 <strong>R$ 49,90/mês só depois do período de teste.</strong>
             </p>
+        </div>
+
+        <!-- Carrossel deslizável (Celular / Tablet < 1280px) -->
+        <div class="mobile-showcase-wrap" aria-label="Prévia das telas do Bancada Pró">
+            <div class="mobile-showcase-hint"><i class="fa-solid fa-hand-pointer"></i> Arraste para o lado e veja o sistema por dentro</div>
+            <div class="mobile-showcase">
+                <div class="showcase-card">
+                    <span class="badge"><i class="fa-solid fa-clipboard-list"></i> Ordens de Serviço</span>
+                    <h4>Controle da Bancada</h4>
+                    <p>Entrada, diagnóstico, garantia e impressão rápida com link para o cliente.</p>
+                    <div class="mock-ui">
+                        <div class="mock-row"><span>#1042 • iPhone 13</span><span class="mock-ok">Pronto</span></div>
+                        <div class="mock-row"><span>#1043 • A54 5G</span><span class="mock-warn">Em reparo</span></div>
+                        <div class="mock-row"><span>#1044 • Notebook</span><span class="mock-red">Aguardando</span></div>
+                    </div>
+                </div>
+
+                <div class="showcase-card">
+                    <span class="badge"><i class="fa-solid fa-chart-line"></i> Caixa &amp; Gráficos</span>
+                    <h4>Financeiro da Loja</h4>
+                    <p>Acompanhe entradas, saídas e fechamento do mês sem planilhas.</p>
+                    <div class="mock-ui">
+                        <div class="mock-row"><span>Entradas (mês)</span><span class="mock-ok">R$ 8.420</span></div>
+                        <div class="mock-row"><span>Saídas</span><span class="mock-red">R$ 2.190</span></div>
+                        <div class="mock-bars">
+                            <span style="height: 35%"></span>
+                            <span class="alt" style="height: 55%"></span>
+                            <span style="height: 45%"></span>
+                            <span class="alt" style="height: 75%"></span>
+                            <span style="height: 92%"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="showcase-card">
+                    <span class="badge"><i class="fa-solid fa-lock"></i> Custo Interno</span>
+                    <h4>Lucro Real por Reparo</h4>
+                    <p>Registre o custo da peça sem expor esse valor no documento do cliente.</p>
+                    <div class="mock-ui">
+                        <div class="mock-row"><span>Valor na OS</span><span>R$ 350,00</span></div>
+                        <div class="mock-row"><span>Custo da peça</span><span class="mock-red">- R$ 140,00</span></div>
+                        <div class="mock-row"><strong>Lucro líquido</strong><strong class="mock-ok">R$ 210,00</strong></div>
+                    </div>
+                </div>
+
+                <div class="showcase-card">
+                    <span class="badge"><i class="fa-brands fa-whatsapp"></i> WhatsApp</span>
+                    <h4>Avisos Automáticos</h4>
+                    <p>Mantenha o cliente informado em cada etapa sem precisar digitar tudo.</p>
+                    <div class="mock-ui">
+                        <div class="mock-row"><span>Status: Pronto</span><span class="mock-ok">Enviado</span></div>
+                        <div style="margin-top: 6px; color: #ddd; line-height: 1.4;">
+                            "Olá! Sua OS #1042 está pronta para retirada. 👍"
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="preco-box">
@@ -121,10 +379,10 @@
             <div class="form-group">
                 <label style="margin-bottom: 8px;">Serviços Prestados:</label>
                 <div style="display: flex; flex-direction: column; gap: 6px; background: #2a2a2a; padding: 10px; border-radius: 6px; border: 1px solid #444;">
-                    <label style="font-weight: normal; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="servico" value="tela_bateria" checked> Troca de Tela & Bateria</label>
+                    <label style="font-weight: normal; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="servico" value="tela_bateria" checked> Troca de Tela &amp; Bateria</label>
                     <label style="font-weight: normal; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="servico" value="conector" checked> Conector de Carga</label>
                     <label style="font-weight: normal; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="servico" value="computadores" checked> Conserto de Computadores</label>
-                    <label style="font-weight: normal; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="servico" value="acessorios" checked> Acessórios & Carregadores</label>
+                    <label style="font-weight: normal; font-size: 13px; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="servico" value="acessorios" checked> Acessórios &amp; Carregadores</label>
                 </div>
             </div>
 
@@ -150,7 +408,65 @@
         <a href="{{ url_for('login') }}" class="login-link"><i class="fa-solid fa-arrow-left"></i> Já tem conta? Ir para o Login</a>
     </div>
 
+    <!-- Lateral Direita (Desktop): Lucro Interno e WhatsApp -->
+    <aside class="side-showcase right" id="showcaseRight">
+        <div class="showcase-card active">
+            <span class="badge"><i class="fa-solid fa-lock"></i> Custo Interno</span>
+            <h4>Lucro Real por Reparo</h4>
+            <p>Registre o custo da peça sem expor esse valor no documento do cliente.</p>
+            <div class="mock-ui">
+                <div class="mock-row"><span>Valor na OS</span><span>R$ 350,00</span></div>
+                <div class="mock-row"><span>Custo da peça</span><span class="mock-red">- R$ 140,00</span></div>
+                <div class="mock-row"><strong>Lucro líquido</strong><strong class="mock-ok">R$ 210,00</strong></div>
+            </div>
+        </div>
+
+        <div class="showcase-card">
+            <span class="badge"><i class="fa-brands fa-whatsapp"></i> WhatsApp</span>
+            <h4>Avisos Automáticos</h4>
+            <p>Mantenha o cliente informado em cada etapa sem precisar digitar tudo.</p>
+            <div class="mock-ui">
+                <div class="mock-row"><span>Status: Pronto</span><span class="mock-ok">Enviado</span></div>
+                <div style="margin-top: 6px; color: #ddd; line-height: 1.4;">
+                    "Olá! Sua OS #1042 está pronta para retirada. 👍"
+                </div>
+            </div>
+        </div>
+
+        <div class="showcase-dots" id="dotsRight">
+            <span class="active"></span><span></span>
+        </div>
+    </aside>
+
     <script>
+        function iniciarCarrossel(containerId, dotsId, intervaloMs) {
+            const container = document.getElementById(containerId);
+            const dots = document.querySelectorAll('#' + dotsId + ' span');
+            if (!container) return;
+            const cards = container.querySelectorAll('.showcase-card');
+            let idx = 0;
+            let timer = null;
+
+            function mostrar(novoIdx) {
+                cards[idx].classList.remove('active');
+                if (dots[idx]) dots[idx].classList.remove('active');
+                idx = novoIdx;
+                cards[idx].classList.add('active');
+                if (dots[idx]) dots[idx].classList.add('active');
+            }
+
+            function start() {
+                timer = setInterval(() => mostrar((idx + 1) % cards.length), intervaloMs);
+            }
+
+            container.addEventListener('mouseenter', () => clearInterval(timer));
+            container.addEventListener('mouseleave', start);
+            start();
+        }
+
+        iniciarCarrossel('showcaseLeft', 'dotsLeft', 4500);
+        iniciarCarrossel('showcaseRight', 'dotsRight', 5200);
+
         document.getElementById('formCadastroLoja').addEventListener('submit', async function(e) {
             e.preventDefault();
 
